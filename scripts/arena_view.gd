@@ -3,12 +3,16 @@ extends Node2D
 const ThrowBall = preload("res://scripts/throw_ball.gd")
 const HERO_IDLE := preload("res://assets/characters/red_ninja/red_ninja_video_idle.tres")
 const HERO_RUN := preload("res://assets/characters/red_ninja/red_ninja_video_run.tres")
+const HERO_ATTACK := preload("res://assets/characters/red_ninja/red_ninja_video_attack.tres")
 const ENEMY_IDLE := preload("res://assets/characters/enemy_idle.png")
 const IDLE_ORIGIN := Vector2(23, 56)
 const IDLE_BOUNDS := Rect2(-IDLE_ORIGIN, Vector2(64, 64))
 const HERO_SPRITE_SCALE := 48.0 / 93.0
 const HERO_IDLE_BOUNDS := Rect2(Vector2(-88, -96) * HERO_SPRITE_SCALE, Vector2(118, 98) * HERO_SPRITE_SCALE)
 const HERO_RUN_BOUNDS := Rect2(Vector2(-89, -95) * HERO_SPRITE_SCALE, Vector2(128, 97) * HERO_SPRITE_SCALE)
+const HERO_ATTACK_BOUNDS := Rect2(Vector2(-109, -94) * HERO_SPRITE_SCALE, Vector2(160, 95) * HERO_SPRITE_SCALE)
+const ATTACK_CONTACT_FRAME := 6
+const ATTACK_RECOVERY_FRAME := 11
 const HERO_RUN_LOOP_DISTANCE := 157.65
 const ARENA_ZOOM := 1.0
 const ARENA_FRAME := Rect2(28, 151, 868, 445)
@@ -34,6 +38,7 @@ var lab
 var font: Font
 var hero_idle_flash: Array[Texture2D]
 var hero_run_flash: Array[Texture2D]
+var hero_attack_flash: Array[Texture2D]
 var enemy_flash: Texture2D
 var world := Node2D.new()
 var idle_time := 0.0
@@ -46,6 +51,7 @@ func _ready() -> void:
 	font = preload("res://scripts/lab_font.gd").create()
 	hero_idle_flash = make_flash_frames(HERO_IDLE, &"idle")
 	hero_run_flash = make_flash_frames(HERO_RUN, &"run")
+	hero_attack_flash = make_flash_frames(HERO_ATTACK, &"attack")
 	enemy_flash = make_flash_texture(ENEMY_IDLE)
 	var frame := Panel.new()
 	frame.position = ARENA_FRAME.position
@@ -124,6 +130,22 @@ func update_hero_animation(delta: float) -> void:
 	idle_time = fposmod(idle_time + delta, count * frame_seconds)
 	idle_frame = mini(floori(idle_time / frame_seconds), count - 1)
 
+func current_attack_frame(player) -> int:
+	var age: float = player.age
+	var swing: Dictionary = player.swing
+	match player.attack_phase():
+		"windup":
+			return attack_segment_frame(age, swing.windup, 0, ATTACK_CONTACT_FRAME)
+		"active":
+			return attack_segment_frame(age - swing.windup, swing.active, ATTACK_CONTACT_FRAME, ATTACK_RECOVERY_FRAME)
+		"recovery":
+			var recovery_age: float = age - swing.windup - swing.active
+			return attack_segment_frame(recovery_age, swing.recovery, ATTACK_RECOVERY_FRAME, HERO_ATTACK.get_frame_count(&"attack"))
+	return -1
+
+func attack_segment_frame(age: float, duration: float, first: int, end: int) -> int:
+	return clampi(first + floori(age / duration * (end - first)), first, end - 1)
+
 func txt(at: Vector2, caption: String, size_px := 16, color := INK) -> void:
 	draw_string(font, at, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, color)
 
@@ -181,7 +203,12 @@ func draw_arena() -> void:
 	var hero_sprite := HERO_IDLE.get_frame_texture(&"idle", idle_frame)
 	var hero_flash := hero_idle_flash[idle_frame]
 	var hero_bounds := HERO_IDLE_BOUNDS
-	if run_frame >= 0:
+	var attack_frame := current_attack_frame(player)
+	if attack_frame >= 0:
+		hero_sprite = HERO_ATTACK.get_frame_texture(&"attack", attack_frame)
+		hero_flash = hero_attack_flash[attack_frame]
+		hero_bounds = HERO_ATTACK_BOUNDS
+	elif run_frame >= 0:
 		hero_sprite = HERO_RUN.get_frame_texture(&"run", run_frame)
 		hero_flash = hero_run_flash[run_frame]
 		hero_bounds = HERO_RUN_BOUNDS
