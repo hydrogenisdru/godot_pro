@@ -1,4 +1,4 @@
-[gd_resource type="SpriteFrames" load_steps=42 format=3]
+[gd_resource type="SpriteFrames" load_steps=44 format=3]
 
 [ext_resource type="Texture2D" path="red_ninja_video_jump-atlas-00.png" id="1_atlas00"]
 
@@ -202,6 +202,16 @@ atlas = ExtResource("1_atlas00")
 region = Rect2(547, 733, 132, 142)
 filter_clip = true
 
+[sub_resource type="AtlasTexture" id="AtlasTexture_p0c40"]
+atlas = ExtResource("1_atlas00")
+region = Rect2(683, 733, 132, 142)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_p0c41"]
+atlas = ExtResource("1_atlas00")
+region = Rect2(819, 733, 132, 142)
+filter_clip = true
+
 [resource]
 animations = [{
 "frames": [{
@@ -353,5 +363,19 @@ animations = [{
 }],
 "loop": false,
 "name": &"air_fall",
+"speed": 60.0
+}, {
+"frames": [{
+"duration": 4.0,
+"texture": SubResource("AtlasTexture_p0c26")
+}, {
+"duration": 4.0,
+"texture": SubResource("AtlasTexture_p0c40")
+}, {
+"duration": 4.0,
+"texture": SubResource("AtlasTexture_p0c41")
+}],
+"loop": true,
+"name": &"fall_loop",
 "speed": 60.0
 }]

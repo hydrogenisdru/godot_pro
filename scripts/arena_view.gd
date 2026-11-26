@@ -10,14 +10,14 @@ const IDLE_ORIGIN := Vector2(23, 56)
 const IDLE_BOUNDS := Rect2(-IDLE_ORIGIN, Vector2(64, 64))
 const HERO_SPRITE_SCALE := 48.0 / 93.0
 const HERO_IDLE_BOUNDS := Rect2(Vector2(-88, -96) * HERO_SPRITE_SCALE, Vector2(118, 98) * HERO_SPRITE_SCALE)
-const HERO_RUN_BOUNDS := Rect2(Vector2(-89, -95) * HERO_SPRITE_SCALE, Vector2(128, 97) * HERO_SPRITE_SCALE)
+const HERO_RUN_BOUNDS := Rect2(Vector2(-85, -95) * HERO_SPRITE_SCALE, Vector2(121, 96) * HERO_SPRITE_SCALE)
 const HERO_ATTACK_BOUNDS := Rect2(Vector2(-109, -94) * HERO_SPRITE_SCALE, Vector2(160, 95) * HERO_SPRITE_SCALE)
 const HERO_JUMP_BOUNDS := Rect2(Vector2(-90, -141) * HERO_SPRITE_SCALE, Vector2(132, 142) * HERO_SPRITE_SCALE)
 const MOVING_LANDING_SPEED := 60.0
 const MOVING_LANDING_TIME := 0.05
 const ATTACK_CONTACT_FRAME := 6
 const ATTACK_RECOVERY_FRAME := 11
-const HERO_RUN_LOOP_DISTANCE := 157.65
+const HERO_RUN_LOOP_DISTANCE := 106.69
 const ARENA_ZOOM := 1.0
 const ARENA_FRAME := Rect2(28, 151, 868, 445)
 const ARENA_WINDOW := Rect2(29, 208, 866, 387)
@@ -50,6 +50,7 @@ var idle_time := 0.0
 var idle_frame := 0
 var run_phase := 0.0
 var run_frame := -1
+var fall_loop_time := 0.0
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -121,6 +122,7 @@ func update_hero_animation(delta: float) -> void:
 	var player = lab.player
 	if lab.paused or lab.panel.note.has_focus() or lab.freeze > 0.0:
 		return
+	fall_loop_time = fposmod(fall_loop_time + delta, 100.0)
 	var grounded_ready: bool = player.state == &"ready" and player.is_on_floor()
 	var speed: float = player.velocity.x
 	if grounded_ready and speed * player.facing > 1.0:
@@ -167,10 +169,18 @@ func current_jump_animation(player) -> StringName:
 	if player.air_jump_used and (player.velocity.y < 0.0 or player.jump_age < jump_clip_seconds(&"air_jump")):
 		return &"air_jump"
 	if player.velocity.y >= 0.0:
-		return &"air_fall" if player.air_jump_used else &"fall"
+		var fall_animation := &"air_fall" if player.air_jump_used else &"fall"
+		var fall_elapsed: float = player.velocity.y / player.GRAVITY
+		if fall_animation == &"air_fall":
+			var time_after_roll: float = player.jump_age - jump_clip_seconds(&"air_jump")
+			fall_elapsed = minf(fall_elapsed, maxf(0.0, time_after_roll))
+		return &"fall_loop" if fall_elapsed >= jump_clip_seconds(fall_animation) else fall_animation
 	return &"jump"
 
 func current_jump_frame(player, animation: StringName) -> int:
+	if animation == &"fall_loop":
+		var loop_count := HERO_JUMP.get_frame_count(&"fall_loop")
+		return posmod(floori(fall_loop_time / jump_frame_seconds(&"fall_loop")), loop_count)
 	var elapsed: float = player.jump_age
 	if animation == &"land":
 		elapsed = player.landing_age
