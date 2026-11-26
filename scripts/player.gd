@@ -19,6 +19,8 @@ var attack_buffer := -1.0
 var coyote := 0.0
 var air_jump_used := false
 var jump_can_be_cut := false
+var jump_age := INF
+var landing_age := INF
 var roll_cooldown := 0.0
 var attack_enabled := false
 var spent_swing := false
@@ -47,6 +49,8 @@ func reset(at: Vector2) -> void:
 	coyote = 0.0
 	air_jump_used = false
 	jump_can_be_cut = false
+	jump_age = INF
+	landing_age = INF
 	roll_cooldown = 0.0
 	jump_buffer = -1.0
 	roll_buffer = -1.0
@@ -68,10 +72,13 @@ func step(delta: float) -> void:
 	if hp <= 0:
 		return
 	var was_attacking := attack_phase() == "active"
+	var was_on_floor := is_on_floor()
 	age += delta
+	jump_age += delta
+	landing_age += delta
 	roll_cooldown = maxf(0.0, roll_cooldown - delta)
-	coyote = 0.08 if is_on_floor() else maxf(0.0, coyote - delta)
-	if is_on_floor():
+	coyote = 0.08 if was_on_floor else maxf(0.0, coyote - delta)
+	if was_on_floor:
 		velocity.y = 0.0
 		air_jump_used = false
 	velocity.y += GRAVITY * delta
@@ -123,7 +130,10 @@ func step(delta: float) -> void:
 		&"hurt":
 			velocity.x = move_toward(velocity.x, 0.0, hurt_brake * delta)
 
+	var landing_speed := velocity.y
 	move_and_slide()
+	if not was_on_floor and is_on_floor() and landing_speed > GRAVITY * delta:
+		landing_age = 0.0
 	if not was_attacking and attack_phase() == "active":
 		attack_became_active.emit()
 	jump_buffer = next_buffer(jump_buffer, delta)
@@ -135,6 +145,8 @@ func perform_jump(in_air: bool) -> void:
 	velocity.y = -sqrt(2.0 * GRAVITY * height)
 	jump_can_be_cut = true
 	air_jump_used = in_air
+	jump_age = 0.0
+	landing_age = INF
 	coyote = 0.0
 	action_started.emit(&"air_jump" if in_air else &"jump", jump_buffer > 0.001)
 	jump_buffer = -1.0

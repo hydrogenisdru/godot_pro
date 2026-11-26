@@ -4,6 +4,7 @@ const ThrowBall = preload("res://scripts/throw_ball.gd")
 const HERO_IDLE := preload("res://assets/characters/red_ninja/red_ninja_video_idle.tres")
 const HERO_RUN := preload("res://assets/characters/red_ninja/red_ninja_video_run.tres")
 const HERO_ATTACK := preload("res://assets/characters/red_ninja/red_ninja_video_attack.tres")
+const HERO_JUMP := preload("res://assets/characters/red_ninja/red_ninja_video_jump.tres")
 const ENEMY_IDLE := preload("res://assets/characters/enemy_idle.png")
 const IDLE_ORIGIN := Vector2(23, 56)
 const IDLE_BOUNDS := Rect2(-IDLE_ORIGIN, Vector2(64, 64))
@@ -11,6 +12,9 @@ const HERO_SPRITE_SCALE := 48.0 / 93.0
 const HERO_IDLE_BOUNDS := Rect2(Vector2(-88, -96) * HERO_SPRITE_SCALE, Vector2(118, 98) * HERO_SPRITE_SCALE)
 const HERO_RUN_BOUNDS := Rect2(Vector2(-89, -95) * HERO_SPRITE_SCALE, Vector2(128, 97) * HERO_SPRITE_SCALE)
 const HERO_ATTACK_BOUNDS := Rect2(Vector2(-109, -94) * HERO_SPRITE_SCALE, Vector2(160, 95) * HERO_SPRITE_SCALE)
+const HERO_JUMP_BOUNDS := Rect2(Vector2(-90, -141) * HERO_SPRITE_SCALE, Vector2(132, 142) * HERO_SPRITE_SCALE)
+const MOVING_LANDING_SPEED := 60.0
+const MOVING_LANDING_TIME := 0.05
 const ATTACK_CONTACT_FRAME := 6
 const ATTACK_RECOVERY_FRAME := 11
 const HERO_RUN_LOOP_DISTANCE := 157.65
@@ -39,6 +43,7 @@ var font: Font
 var hero_idle_flash: Array[Texture2D]
 var hero_run_flash: Array[Texture2D]
 var hero_attack_flash: Array[Texture2D]
+var hero_jump_flash: Dictionary[StringName, Array]
 var enemy_flash: Texture2D
 var world := Node2D.new()
 var idle_time := 0.0
@@ -52,6 +57,10 @@ func _ready() -> void:
 	hero_idle_flash = make_flash_frames(HERO_IDLE, &"idle")
 	hero_run_flash = make_flash_frames(HERO_RUN, &"run")
 	hero_attack_flash = make_flash_frames(HERO_ATTACK, &"attack")
+	var jump_texture: AtlasTexture = HERO_JUMP.get_frame_texture(&"jump", 0)
+	var jump_flash_atlas := make_flash_texture(jump_texture.atlas)
+	for animation in HERO_JUMP.get_animation_names():
+		hero_jump_flash[StringName(animation)] = make_flash_frames(HERO_JUMP, StringName(animation), jump_flash_atlas)
 	enemy_flash = make_flash_texture(ENEMY_IDLE)
 	var frame := Panel.new()
 	frame.position = ARENA_FRAME.position
@@ -79,9 +88,10 @@ func make_flash_texture(texture: Texture2D) -> Texture2D:
 			pixels.set_pixel(x, y, Color(Color.WHITE, pixels.get_pixel(x, y).a))
 	return ImageTexture.create_from_image(pixels)
 
-func make_flash_frames(clip: SpriteFrames, animation: StringName) -> Array[Texture2D]:
-	var first_frame: AtlasTexture = clip.get_frame_texture(animation, 0)
-	var flash_atlas := make_flash_texture(first_frame.atlas)
+func make_flash_frames(clip: SpriteFrames, animation: StringName, flash_atlas: Texture2D = null) -> Array[Texture2D]:
+	if flash_atlas == null:
+		var first_frame: AtlasTexture = clip.get_frame_texture(animation, 0)
+		flash_atlas = make_flash_texture(first_frame.atlas)
 	var textures: Array[Texture2D] = []
 	for frame_index in clip.get_frame_count(animation):
 		var frame: AtlasTexture = clip.get_frame_texture(animation, frame_index)
@@ -146,6 +156,38 @@ func current_attack_frame(player) -> int:
 func attack_segment_frame(age: float, duration: float, first: int, end: int) -> int:
 	return clampi(first + floori(age / duration * (end - first)), first, end - 1)
 
+func current_jump_animation(player) -> StringName:
+	if player.state != &"ready":
+		return &""
+	if player.is_on_floor():
+		var landing_duration := jump_clip_seconds(&"land")
+		if absf(player.velocity.x) > MOVING_LANDING_SPEED:
+			landing_duration = minf(landing_duration, MOVING_LANDING_TIME)
+		return &"land" if player.landing_age < landing_duration else &""
+	if player.air_jump_used and (player.velocity.y < 0.0 or player.jump_age < jump_clip_seconds(&"air_jump")):
+		return &"air_jump"
+	if player.velocity.y >= 0.0:
+		return &"air_fall" if player.air_jump_used else &"fall"
+	return &"jump"
+
+func current_jump_frame(player, animation: StringName) -> int:
+	var elapsed: float = player.jump_age
+	if animation == &"land":
+		elapsed = player.landing_age
+	elif animation == &"fall" or animation == &"air_fall":
+		elapsed = player.velocity.y / player.GRAVITY
+		if animation == &"air_fall":
+			var time_after_roll: float = player.jump_age - jump_clip_seconds(&"air_jump")
+			elapsed = minf(elapsed, maxf(0.0, time_after_roll))
+	var last_frame := HERO_JUMP.get_frame_count(animation) - 1
+	return last_frame if is_inf(elapsed) else clampi(floori(elapsed / jump_frame_seconds(animation) + 0.00001), 0, last_frame)
+
+func jump_frame_seconds(animation: StringName) -> float:
+	return HERO_JUMP.get_frame_duration(animation, 0) / HERO_JUMP.get_animation_speed(animation)
+
+func jump_clip_seconds(animation: StringName) -> float:
+	return jump_frame_seconds(animation) * HERO_JUMP.get_frame_count(animation)
+
 func txt(at: Vector2, caption: String, size_px := 16, color := INK) -> void:
 	draw_string(font, at, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, color)
 
@@ -204,10 +246,16 @@ func draw_arena() -> void:
 	var hero_flash := hero_idle_flash[idle_frame]
 	var hero_bounds := HERO_IDLE_BOUNDS
 	var attack_frame := current_attack_frame(player)
+	var jump_animation := current_jump_animation(player)
 	if attack_frame >= 0:
 		hero_sprite = HERO_ATTACK.get_frame_texture(&"attack", attack_frame)
 		hero_flash = hero_attack_flash[attack_frame]
 		hero_bounds = HERO_ATTACK_BOUNDS
+	elif jump_animation != &"":
+		var jump_frame := current_jump_frame(player, jump_animation)
+		hero_sprite = HERO_JUMP.get_frame_texture(jump_animation, jump_frame)
+		hero_flash = hero_jump_flash[jump_animation][jump_frame]
+		hero_bounds = HERO_JUMP_BOUNDS
 	elif run_frame >= 0:
 		hero_sprite = HERO_RUN.get_frame_texture(&"run", run_frame)
 		hero_flash = hero_run_flash[run_frame]

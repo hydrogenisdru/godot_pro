@@ -10,9 +10,11 @@
 
 主角素材位于 [assets/characters/red_ninja](assets/characters/red_ninja)。`master.png` 是定稿精灵。`red_ninja_video_idle.tres` 由 Sprite Forge 从 `gemini_generated_video_b358820f_v2.mp4` 提取第 34 至 154 帧。站定时以 24 fps 正向循环，脚底锚点为 (88, 96)。
 
-`red_ninja_video_run.tres` 从 `gemini_generated_video_a556fb52.mp4` 提取第 99 至 146 帧，两段帧索引均从 0 计数。跑步动画使用同一色板和像素比例，落地基准锚点为 (89, 95)。地面移动时按当前速度推进正向循环，约每 157.65 世界像素播放一轮。起跳时使用基础姿势。敌人使用 [enemy_idle.aseprite](assets/characters/enemy_idle.aseprite) 导出的贴图。战斗区域以 1 倍显示，完整展示房间宽度。翻滚和倒下沿用原有状态提示。
+`red_ninja_video_run.tres` 从 `gemini_generated_video_a556fb52.mp4` 提取第 99 至 146 帧，两段帧索引均从 0 计数。跑步动画使用同一色板和像素比例，落地基准锚点为 (89, 95)。地面移动时按当前速度推进正向循环，约每 157.65 世界像素播放一轮。敌人使用 [enemy_idle.aseprite](assets/characters/enemy_idle.aseprite) 导出的贴图。战斗区域以 1 倍显示，完整展示房间宽度。翻滚和倒下沿用原有状态提示。
 
 `red_ninja_video_attack.tres` 由 Sprite Forge 从 `video_prep/red_ninja_attack_unarmed.mp4` 提取 23 帧。快武器和重武器共用这套出拳姿势，前摇、有效段和后摇分别按各自的调参时长播放。挥砍残影由打击反馈面板独立控制。
+
+`red_ninja_video_jump.tres` 由 Sprite Forge 从 `Red_ninja_performing_jump_animation_7d2eb5c5.mp4` 提取动作并制作 40 张像素帧，包含起跳、二段空翻、下落和屈膝落地。空中再次按键时，角色随二段跳翻转一圈。二段空翻结束后使用独立的下落帧，让围巾从顶点处下垂逐渐过渡到向上扬起。触地时播放落地，移动落地缩短收势并接入跑步。
 
 ## 控制
 
