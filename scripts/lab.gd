@@ -24,7 +24,7 @@ var motion := [Tuning.MOVEMENT_A.duplicate(), Tuning.MOVEMENT_B.duplicate()]
 var arms := [Tuning.FAST.duplicate(), Tuning.HEAVY.duplicate()]
 var enemy_data: Dictionary = Tuning.ENEMY.duplicate()
 var throw_data: Dictionary = Tuning.THROW_BALL.duplicate()
-var options := Tuning.FEEDBACK_SWITCHES.merged({"sound": true, "boxes": true})
+var options := Tuning.FEEDBACK_SWITCHES.merged({"sound": true, "boxes": false})
 var feedback_values := Tuning.FEEDBACK.duplicate()
 var feedback := CombatFeedback.new(feedback_values, options)
 var mode := 0
@@ -299,7 +299,7 @@ func resolve_hits() -> void:
 				counts.punish += 1
 			if interrupted:
 				counts.interrupt += 1
-			apply_damage(enemy, int(player.swing.damage), player.position.x, enemy_bounds, zone.intersection(enemy_bounds).get_center(), "hit", player.swing.interrupts)
+			apply_damage(enemy, int(player.swing.damage), player.position.x, enemy_bounds, zone.intersection(enemy_bounds).get_center(), "hit", player.swing.interrupts, ArenaView.TEAL, arm_index() == 1)
 			message = "打断敌人攻击" if interrupted else ("抓住后摇 · 反击命中" if punishing else "命中")
 	if enemy.state != &"active":
 		return
@@ -322,7 +322,7 @@ func resolve_hits() -> void:
 		counts.hurt += 1
 		message = "受击 · 攻击、翻滚和站位时机都可以复盘"
 
-func apply_damage(target: CharacterBody2D, damage: int, source_x: float, bounds: Rect2, contact: Vector2, sound: String, extended_hitstun := false) -> bool:
+func apply_damage(target: CharacterBody2D, damage: int, source_x: float, bounds: Rect2, contact: Vector2, sound: String, extended_hitstun := false, accent := Color.TRANSPARENT, heavy := false) -> bool:
 	var direction := 1.0 if target.position.x >= source_x else -1.0
 	var impulse: float = direction * feedback_values.knockback_speed if options.knockback else 0.0
 	var brake: float = feedback_values.knockback_brake if options.knockback else Tuning.FEEDBACK.knockback_brake
@@ -338,7 +338,7 @@ func apply_damage(target: CharacterBody2D, damage: int, source_x: float, bounds:
 	play_sound(sound)
 	if options.freeze:
 		freeze = maxf(freeze, feedback_values.stop_time)
-	feedback.add_hit(target, bounds, contact, direction, damage)
+	feedback.add_hit(target, bounds, contact, direction, damage, accent, heavy)
 	return true
 
 func on_player_action(action: StringName, buffered: bool) -> void:
@@ -354,7 +354,7 @@ func on_player_action(action: StringName, buffered: bool) -> void:
 		counts.late += 1
 
 func on_player_attack_active() -> void:
-	feedback.add_slash(player, player.facing, player.swing.reach, arm_index() == 1, ArenaView.TEAL)
+	feedback.add_slash(player, player.facing, player.swing.reach, arm_index() == 1, ArenaView.TEAL, &"punch")
 
 func on_enemy_phase(phase: StringName) -> void:
 	if phase == &"windup":
@@ -450,7 +450,9 @@ func load_setup() -> void:
 			arms[index].merge(saved_arms[index], true)
 	enemy_data.merge(config.get_value("tuning", "enemy", {}), true)
 	throw_data.merge(config.get_value("tuning", "throw_ball", {}), true)
-	options.merge(config.get_value("tuning", "feedback", {}), true)
+	var saved_options: Dictionary = config.get_value("tuning", "feedback", {}).duplicate()
+	saved_options.erase("boxes")
+	options.merge(saved_options, true)
 	feedback_values.merge(config.get_value("tuning", "feedback_values", {}), true)
 
 func restore_feedback_defaults() -> void:
