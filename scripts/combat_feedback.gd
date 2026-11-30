@@ -80,14 +80,16 @@ func add_hit(actor: CharacterBody2D, bounds: Rect2, contact: Vector2, direction:
 			hit.particles.append(Vector2(cos(angle) * direction, sin(angle)) * speed)
 	hits.append(hit)
 
-func add_slash(attacker: CharacterBody2D, facing: float, reach: float, heavy: bool, color: Color, style := &"slash") -> void:
+func add_slash(attacker: CharacterBody2D, facing: float, reach: float, heavy: bool, color: Color, style := &"slash", y_offset := -34.0) -> void:
 	if not enabled.slash:
 		return
 	var slash := SlashEffect.new()
 	slash.attacker = attacker
 	slash.style = style
-	if style == &"punch":
-		slash.origin = attacker.position + Vector2(facing * 14.0, -34.0)
+	if style in [&"punch", &"punch_left", &"punch_right", &"punch_finisher"]:
+		slash.origin = attacker.position + Vector2(facing * 14.0, y_offset)
+	elif style == &"kunai_cast":
+		slash.origin = attacker.position + Vector2(facing * 18.0, y_offset)
 	else:
 		slash.origin = attacker.position - Vector2(0.0, 30.0)
 	slash.facing = facing
@@ -119,8 +121,10 @@ func shake_offset() -> Vector2:
 
 func draw_effects(canvas: Node2D, font: Font) -> void:
 	for slash in slashes:
-		if slash.style == &"punch":
+		if slash.style in [&"punch", &"punch_left", &"punch_right", &"punch_finisher"]:
 			draw_punch(canvas, slash)
+		elif slash.style == &"kunai_cast":
+			draw_kunai_cast(canvas, slash)
 		else:
 			draw_slash(canvas, slash)
 	for hit in hits:
@@ -176,13 +180,18 @@ func draw_punch(canvas: Node2D, slash: SlashEffect) -> void:
 		return
 	var facing := slash.facing
 	var origin := Vector2(snap_px(slash.origin.x), snap_px(slash.origin.y))
+	var is_left := slash.style == &"punch_left"
+	var is_right := slash.style == &"punch_right"
+	var is_finisher := slash.heavy or slash.style == &"punch_finisher"
 	var total_len := maxf(26.0, slash.reach * float(settings.slash_length) - 12.0)
-	var half_h := maxf(4.0, float(settings.slash_width) * (1.65 if slash.heavy else 1.15))
+	var width_mult := 1.75 if is_finisher else (1.20 if is_right else (0.90 if is_left else 1.15))
+	var half_h := maxf(4.0, float(settings.slash_width) * width_mult)
 
 	var col_deep := Color("#127a90")
 	var col_mid := slash.color.lerp(Color("#2ce8d8"), 0.5)
-	var col_bright := slash.color.lerp(Color("#bdfcff"), 0.68)
-	var col_white := Color("#f5ffff")
+	var col_bright := slash.color.lerp(Color("#d8ffff") if is_finisher else Color("#bdfcff"), 0.72 if is_finisher else 0.68)
+	var col_white := Color("#ffffff") if is_finisher else Color("#f5ffff")
+	var col_finisher_gold := Color("#fff3c4")
 
 	# Layer 1: Punch Spear Cone (拳锋气锥)
 	var tip_ratio := 1.0 - pow(1.0 - minf(progress / 0.32, 1.0), 3.0)
@@ -217,22 +226,23 @@ func draw_punch(canvas: Node2D, slash: SlashEffect) -> void:
 			var core_start := lerpf(row_tail, row_tip, 0.35)
 			if row_tip - core_start >= PX:
 				var core_alpha := opacity * (1.0 - progress / 0.62)
-				draw_px_span(canvas, origin.x + facing * core_start, origin.x + facing * row_tip, row_y, Color(col_white, core_alpha))
+				var core_col := col_finisher_gold if (is_finisher and row == 0 and progress < 0.28) else col_white
+				draw_px_span(canvas, origin.x + facing * core_start, origin.x + facing * row_tip, row_y, Color(core_col, core_alpha))
 
 	# Layer 2: Mach Shockwave Ring(s) (破空音爆环)
 	var ring1_x := origin.x + facing * lerpf(total_len * 0.14, total_len * 0.34, progress)
-	var ring1_rx := lerpf(3.0, 6.5 if slash.heavy else 4.5, progress)
+	var ring1_rx := lerpf(3.0, 6.5 if is_finisher else 4.5, progress)
 	var ring1_ry := lerpf(half_h * 0.85, half_h * 2.0, ease(progress, 0.45))
 	draw_px_mach_ring(canvas, Vector2(ring1_x, origin.y), ring1_rx, ring1_ry, facing, progress, col_mid, col_white if progress < 0.45 else col_bright, opacity)
-	if slash.heavy:
+	if is_finisher:
 		var ring2_x := origin.x + facing * lerpf(total_len * 0.48, total_len * 0.74, progress)
 		var ring2_rx := lerpf(3.5, 7.5, progress)
 		var ring2_ry := lerpf(half_h * 0.65, half_h * 2.45, ease(progress, 0.38))
-		draw_px_mach_ring(canvas, Vector2(ring2_x, origin.y), ring2_rx, ring2_ry, facing, progress, col_bright, col_white, opacity * 0.92)
+		draw_px_mach_ring(canvas, Vector2(ring2_x, origin.y), ring2_rx, ring2_ry, facing, progress, col_bright, col_finisher_gold if progress < 0.32 else col_white, opacity * 0.92)
 
 	# Layer 3: Parallel Pixel Speed Streaks & Detached Chi Motes (拳风速度线 + 飞散气点)
-	var streak_pairs := 3 if slash.heavy else 2
-	var streak_len := lerpf(24.0 if slash.heavy else 18.0, 6.0, progress)
+	var streak_pairs := 3 if is_finisher else (1 if is_left else 2)
+	var streak_len := lerpf(24.0 if is_finisher else (14.0 if is_left else 18.0), 6.0, progress)
 	for pair in streak_pairs:
 		var tier := float(pair)
 		for side: float in [-1.0, 1.0]:
@@ -243,12 +253,44 @@ func draw_punch(canvas: Node2D, slash: SlashEffect) -> void:
 			draw_px_span(canvas, origin.x + facing * tail, origin.x + facing * lead, origin.y + y_off, Color(streak_color, opacity * 0.90))
 	if progress > 0.20:
 		var mote_t := (progress - 0.20) / 0.80
-		for idx in 5:
+		var mote_count := 7 if is_finisher else 5
+		for idx in mote_count:
 			var sign_y := -1.0 if idx % 2 == 0 else 1.0
-			var spread_y := sign_y * (half_h * (0.45 + float(idx) * 0.24) + mote_t * 6.0)
+			var spread_y := sign_y * (half_h * (0.45 + float(idx) * 0.22) + mote_t * 6.0)
 			var advance := total_len * (0.76 + float((idx * 3) % 5) * 0.07) + mote_t * 8.0
 			var mote_color := col_white if idx % 2 == 0 else col_bright
 			draw_px_rect(canvas, origin.x + facing * advance - PX * 0.5, origin.y + spread_y - PX * 0.5, PX, PX, Color(mote_color, opacity * (1.0 - mote_t * 0.55)))
+
+func draw_kunai_cast(canvas: Node2D, slash: SlashEffect) -> void:
+	var duration := minf(0.065, maxf(0.02, float(settings.slash_time) * 0.65))
+	var p := clampf(slash.age / duration, 0.0, 1.0)
+	if p >= 1.0:
+		return
+	var opacity := float(settings.slash_opacity) * (1.0 - p * p)
+	if opacity <= 0.01:
+		return
+	var facing := slash.facing
+	var origin := Vector2(snap_px(slash.origin.x), snap_px(slash.origin.y))
+	var col_core := Color("#ffffff")
+	var col_cyan := slash.color.lerp(Color("#bdfcff"), 0.60)
+	var col_silver := Color("#a9c6d6")
+
+	# Thin 2px horizontal needle shooting forward 28 px
+	var needle_lead := lerpf(10.0, 28.0, p)
+	var needle_tail := lerpf(-2.0, 14.0, p)
+	draw_px_span(canvas, origin.x + facing * needle_tail, origin.x + facing * needle_lead, origin.y, Color(col_cyan, opacity))
+	draw_px_span(canvas, origin.x + facing * lerpf(needle_tail, needle_lead, 0.35), origin.x + facing * needle_lead, origin.y, Color(col_core, opacity))
+
+	# Crisp vertical release glint cross
+	if p < 0.5:
+		var cross_h := lerpf(16.0, 8.0, p * 2.0)
+		draw_px_rect(canvas, origin.x - PX * 0.5, origin.y - cross_h * 0.5, PX, cross_h, Color(col_core, opacity * (1.0 - p)))
+
+	# 2 ultra-thin trailing silver-cyan speed dashes
+	var dash_lead := lerpf(6.0, 22.0, p)
+	var dash_tail := dash_lead - lerpf(10.0, 4.0, p)
+	for side: float in [-1.0, 1.0]:
+		draw_px_span(canvas, origin.x + facing * dash_tail, origin.x + facing * dash_lead, origin.y + side * 4.0, Color(col_silver, opacity * 0.78))
 
 func draw_particles(canvas: Node2D, hit: HitEffect) -> void:
 	var duration := maxf(0.001, float(settings.particle_time))
@@ -278,7 +320,7 @@ func draw_spark(canvas: Node2D, hit: HitEffect) -> void:
 	var use_accent := hit.accent.a > 0.0 and custom_spark.is_equal_approx(DEFAULT_SPARK_COLOR)
 	var tint := hit.accent.lerp(Color("#9ef8ff"), 0.55) if use_accent else custom_spark
 	var rim := hit.accent if use_accent else custom_spark.lerp(Color.WHITE, 0.2)
-	var size := float(settings.spark_size) * (0.8 + p * 0.45)
+	var size := float(settings.spark_size) * (0.8 + p * 0.45) * (1.35 if hit.heavy else 1.0)
 
 	# 1. Directional pixel impact ring
 	draw_px_mach_ring(canvas, hit.contact, size * (0.20 + p * 0.28), size * (0.45 + p * 0.75), hit.direction, p, rim, tint, strength)
@@ -288,6 +330,8 @@ func draw_spark(canvas: Node2D, hit: HitEffect) -> void:
 		draw_px_rect(canvas, hit.contact.x - PX, hit.contact.y - PX, PX * 2.0, PX * 2.0, Color(Color.WHITE, strength))
 		draw_px_rect(canvas, hit.contact.x - PX * 2.0, hit.contact.y - PX * 0.5, PX * 4.0, PX, Color(Color.WHITE, strength))
 		draw_px_rect(canvas, hit.contact.x - PX * 0.5, hit.contact.y - PX * 2.0, PX, PX * 4.0, Color(Color.WHITE, strength))
+	if hit.heavy and p < 0.60:
+		draw_px_span(canvas, hit.contact.x - hit.direction * size * 0.35, hit.contact.x + hit.direction * size * 1.65, hit.contact.y - PX * 0.5, Color(Color.WHITE, strength))
 	draw_px_span(canvas, hit.contact.x - hit.direction * size * 0.45, hit.contact.x + hit.direction * size * 1.15, hit.contact.y - PX * 0.5, Color(tint, strength))
 	draw_px_rect(canvas, hit.contact.x - PX * 0.5, hit.contact.y - size * 0.85, PX, size * 1.70, Color(tint, strength))
 

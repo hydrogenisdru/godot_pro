@@ -30,8 +30,51 @@ const FEEDBACK_SWITCHES := {
 	"freeze": true, "flash": true, "knockback": true, "shake": true,
 	"particles": true, "spark": true, "slash": true, "damage_number": true,
 }
-const FAST := {"reach": 67.0, "windup": 0.10, "active": 0.085, "recovery": 0.19, "move_factor": 0.73, "damage": 1.0, "interrupts": false}
-const HEAVY := {"reach": 140.0, "windup": 0.33, "active": 0.13, "recovery": 0.40, "move_factor": 0.0, "damage": 2.0, "interrupts": true}
+const GAUNTLETS := {
+	"kind": "gauntlet",
+	"reach": 68.0, "windup": 0.085, "active": 0.075, "recovery": 0.16,
+	"move_factor": 0.68, "damage": 1.0, "interrupts": false,
+}
+const KUNAI := {
+	"kind": "kunai",
+	"reach": 210.0, "windup": 0.085, "active": 0.065, "recovery": 0.16,
+	"move_factor": 0.92, "damage": 1.0, "interrupts": false,
+	"projectile_speed": 780.0,
+}
+const GAUNTLET_COMBO := [
+	{
+		"label": "1段 右直拳",
+		"anim": &"punch_1", "contact_frame": 3, "recovery_frame": 7,
+		"windup_scale": 0.85, "active_scale": 0.88, "recovery_scale": 0.85,
+		"reach_scale": 0.95, "damage_bonus": 0.0, "interrupts": false,
+		"lunge": 110.0, "heavy": false, "vfx_style": &"punch_left", "vfx_y_offset": -35.0,
+		"stop_scale": 0.72, "kb_scale": 0.45, "hit_sound": "punch_light",
+	},
+	{
+		"label": "2段 左直拳",
+		"anim": &"punch_2", "contact_frame": 2, "recovery_frame": 7,
+		"windup_scale": 0.92, "active_scale": 0.95, "recovery_scale": 0.88,
+		"reach_scale": 1.05, "damage_bonus": 0.0, "interrupts": false,
+		"lunge": 145.0, "heavy": false, "vfx_style": &"punch_right", "vfx_y_offset": -37.0,
+		"stop_scale": 0.88, "kb_scale": 0.50, "hit_sound": "punch_light",
+	},
+	{
+		"label": "3段 右重拳",
+		"anim": &"punch_3", "contact_frame": 2, "recovery_frame": 7,
+		"windup_scale": 1.00, "active_scale": 1.05, "recovery_scale": 0.95,
+		"reach_scale": 1.18, "damage_bonus": 0.0, "interrupts": false,
+		"lunge": 185.0, "heavy": false, "vfx_style": &"punch_right", "vfx_y_offset": -33.0,
+		"stop_scale": 1.08, "kb_scale": 0.60, "hit_sound": "punch_mid",
+	},
+	{
+		"label": "4段 突刺终结",
+		"anim": &"punch_4", "contact_frame": 6, "recovery_frame": 13,
+		"windup_scale": 1.65, "active_scale": 1.30, "recovery_scale": 1.40,
+		"reach_scale": 1.55, "damage_bonus": 1.0, "interrupts": true,
+		"lunge": 310.0, "heavy": true, "vfx_style": &"punch_finisher", "vfx_y_offset": -29.0,
+		"stop_scale": 1.70, "kb_scale": 1.50, "hit_sound": "punch_heavy",
+	},
+]
 const M_FIELDS := [
 	["accel", "地面加速度", 500, 6000, 50, "px/s²"],
 	["brake", "地面松键减速", 100, 6500, 10, "px/s²"],
@@ -58,7 +101,7 @@ const W_FIELDS := [
 	["windup", "武器前摇", 0.05, 0.70, 0.005, "ms"],
 	["active", "武器有效段", 0.05, 0.40, 0.005, "ms"],
 	["recovery", "武器后摇", 0.05, 0.75, 0.005, "ms"],
-	["reach", "武器攻击距离", 36, 190, 1, "px"],
+	["reach", "武器攻击距离", 36, 280, 1, "px"],
 	["move_factor", "攻击时移动", 0, 1, 0.01, "×"],
 	["damage", "单击伤害", 1, 6, 1, "HP"],
 ]

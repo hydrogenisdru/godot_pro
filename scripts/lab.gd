@@ -8,12 +8,13 @@ const PanelUI = preload("res://scripts/panel.gd")
 const ArenaView = preload("res://scripts/arena_view.gd")
 const ThrowBall = preload("res://scripts/throw_ball.gd")
 const CombatFeedback = preload("res://scripts/combat_feedback.gd")
+const KunaiProjectile = preload("res://scripts/kunai_projectile.gd")
 
 const FLOOR := 555.0
 const PLATFORM := Rect2(375, 428, 253, 13)
 const FLOOR_RECT := Rect2(30, FLOOR, 866, 32)
 const MODES := ["角色手感", "战斗决策", "武器差异"]
-const WEAPONS := ["快武器", "重武器"]
+const WEAPONS := ["拳套", "苦无"]
 const PROFILES := ["A · 灵敏", "B · 惯性"]
 const COUNTERS := [
 	"jump", "air_jump", "roll", "buffered", "attack", "hit", "hurt", "dodge", "spacing",
@@ -21,7 +22,7 @@ const COUNTERS := [
 ]
 
 var motion := [Tuning.MOVEMENT_A.duplicate(), Tuning.MOVEMENT_B.duplicate()]
-var arms := [Tuning.FAST.duplicate(), Tuning.HEAVY.duplicate()]
+var arms := [Tuning.GAUNTLETS.duplicate(), Tuning.KUNAI.duplicate()]
 var enemy_data: Dictionary = Tuning.ENEMY.duplicate()
 var throw_data: Dictionary = Tuning.THROW_BALL.duplicate()
 var options := Tuning.FEEDBACK_SWITCHES.merged({"sound": true, "boxes": false})
@@ -51,6 +52,7 @@ var enemy: Enemy
 var ball: ThrowBall
 var view: ArenaView
 var panel: PanelUI
+var kunais: Array[KunaiProjectile] = []
 var sounds := {}
 
 func _ready() -> void:
@@ -78,6 +80,11 @@ func _ready() -> void:
 		"hurt": build_sound(106.0, 0.20, -0.4, 0.35),
 		"dodge": build_sound(520.0, 0.10, 0.55, 0.24),
 		"blast": build_sound(82.0, 0.24, -0.36, 0.54),
+		"punch_light": build_sound(280.0, 0.065, -0.45, 0.30),
+		"punch_mid": build_sound(210.0, 0.095, -0.50, 0.38),
+		"punch_heavy": build_sound(135.0, 0.155, -0.58, 0.48),
+		"kunai_throw": build_sound(760.0, 0.055, -0.35, 0.20),
+		"kunai_hit": build_sound(520.0, 0.075, -0.42, 0.25),
 	}
 	view = ArenaView.new()
 	view.lab = self
@@ -149,6 +156,7 @@ func arm_index() -> int:
 
 func reset_trial() -> void:
 	clear_ball()
+	kunais.clear()
 	blast_time = 0.0
 	player_struck_ball = false
 	enemy_struck_ball = false
@@ -211,6 +219,7 @@ func _physics_process(delta: float) -> void:
 		throw_ball()
 	enemy.step(delta, player.position, enemy_ball_direction())
 	advance_ball(delta)
+	advance_kunais(delta)
 	if player.hp > 0 and enemy.hp > 0:
 		resolve_hits()
 	if player.hp <= 0 or enemy.hp <= 0:
@@ -281,8 +290,34 @@ func hit_rect(at: Vector2, direction: float, reach: float) -> Rect2:
 func hurt_rect(at: Vector2, size: Vector2) -> Rect2:
 	return Rect2(at - Vector2(size.x * 0.5, size.y), size)
 
+func advance_kunais(delta: float) -> void:
+	var enemy_bounds := hurt_rect(enemy.position, Enemy.BODY)
+	for index in range(kunais.size() - 1, -1, -1):
+		var k := kunais[index]
+		k.step(delta, FLOOR_RECT.position.x, FLOOR_RECT.end.x)
+		if ball != null and k.intersects_circle(ball.position, ThrowBall.RADIUS):
+			ball.deflect(player, k.facing, false)
+			k.alive = false
+			play_sound("kunai_hit")
+			message = "苦无击球 · 爆炸将攻击敌人"
+		elif enemy.hp > 0 and k.swept_rect().intersects(enemy_bounds):
+			var punishing := enemy.state == &"recovery"
+			var interrupted: bool = enemy.state == &"windup" or enemy.state == &"active"
+			counts.hit += 1
+			hit_distance += absf(k.origin.x - enemy.position.x)
+			if punishing:
+				counts.punish += 1
+			if interrupted:
+				counts.interrupt += 1
+			var contact := k.swept_rect().intersection(enemy_bounds).get_center()
+			apply_damage(enemy, k.damage, k.origin.x, enemy_bounds, contact, k.hit_sound, k.interrupts, ArenaView.TEAL, false, k.stop_scale, k.kb_scale)
+			message = "苦无打断敌人" if interrupted else ("苦无反击命中" if punishing else "苦无命中")
+			k.alive = false
+		if not k.alive:
+			kunais.remove_at(index)
+
 func resolve_hits() -> void:
-	if player.attack_phase() == "active":
+	if player.attack_phase() == "active" and not bool(player.swing.get("is_projectile", false)):
 		var zone := hit_rect(player.position, player.facing, player.swing.reach)
 		if not player_struck_ball and ball != null and ball.intersects(zone, ThrowBall.RADIUS):
 			ball.deflect(player, player.facing, false)
@@ -299,7 +334,19 @@ func resolve_hits() -> void:
 				counts.punish += 1
 			if interrupted:
 				counts.interrupt += 1
-			apply_damage(enemy, int(player.swing.damage), player.position.x, enemy_bounds, zone.intersection(enemy_bounds).get_center(), "hit", player.swing.interrupts, ArenaView.TEAL, arm_index() == 1)
+			apply_damage(
+				enemy,
+				int(player.swing.damage),
+				player.position.x,
+				enemy_bounds,
+				zone.intersection(enemy_bounds).get_center(),
+				str(player.swing.get("hit_sound", "hit")),
+				bool(player.swing.interrupts),
+				ArenaView.TEAL,
+				bool(player.swing.get("heavy", false)),
+				float(player.swing.get("stop_scale", 1.0)),
+				float(player.swing.get("kb_scale", 1.0))
+			)
 			message = "打断敌人攻击" if interrupted else ("抓住后摇 · 反击命中" if punishing else "命中")
 	if enemy.state != &"active":
 		return
@@ -322,9 +369,9 @@ func resolve_hits() -> void:
 		counts.hurt += 1
 		message = "受击 · 攻击、翻滚和站位时机都可以复盘"
 
-func apply_damage(target: CharacterBody2D, damage: int, source_x: float, bounds: Rect2, contact: Vector2, sound: String, extended_hitstun := false, accent := Color.TRANSPARENT, heavy := false) -> bool:
+func apply_damage(target: CharacterBody2D, damage: int, source_x: float, bounds: Rect2, contact: Vector2, sound: String, extended_hitstun := false, accent := Color.TRANSPARENT, heavy := false, stop_scale := 1.0, kb_scale := 1.0) -> bool:
 	var direction := 1.0 if target.position.x >= source_x else -1.0
-	var impulse: float = direction * feedback_values.knockback_speed if options.knockback else 0.0
+	var impulse: float = direction * feedback_values.knockback_speed * kb_scale if options.knockback else 0.0
 	var brake: float = feedback_values.knockback_brake if options.knockback else Tuning.FEEDBACK.knockback_brake
 	if target == player:
 		if not player.receive_hit(impulse, brake):
@@ -337,7 +384,7 @@ func apply_damage(target: CharacterBody2D, damage: int, source_x: float, bounds:
 	feedback.cancel_slash(target)
 	play_sound(sound)
 	if options.freeze:
-		freeze = maxf(freeze, feedback_values.stop_time)
+		freeze = maxf(freeze, float(feedback_values.stop_time) * stop_scale)
 	feedback.add_hit(target, bounds, contact, direction, damage, accent, heavy)
 	return true
 
@@ -354,7 +401,25 @@ func on_player_action(action: StringName, buffered: bool) -> void:
 		counts.late += 1
 
 func on_player_attack_active() -> void:
-	feedback.add_slash(player, player.facing, player.swing.reach, arm_index() == 1, ArenaView.TEAL, &"punch")
+	var vfx_style: StringName = player.swing.get("vfx_style", &"punch")
+	var y_off: float = float(player.swing.get("vfx_y_offset", -34.0))
+	var is_heavy: bool = bool(player.swing.get("heavy", false))
+	feedback.add_slash(player, player.facing, float(player.swing.reach), is_heavy, ArenaView.TEAL, vfx_style, y_off)
+	if bool(player.swing.get("is_projectile", false)):
+		var spawn_pos := player.position + Vector2(player.facing * 20.0, y_off)
+		var kunai := KunaiProjectile.new(
+			spawn_pos,
+			player.facing,
+			float(player.swing.get("projectile_speed", 780.0)),
+			float(player.swing.reach),
+			int(player.swing.damage),
+			bool(player.swing.interrupts),
+			float(player.swing.get("stop_scale", 0.48)),
+			float(player.swing.get("kb_scale", 0.28)),
+			str(player.swing.get("hit_sound", "kunai_hit"))
+		)
+		kunais.append(kunai)
+		play_sound("kunai_throw")
 
 func on_enemy_phase(phase: StringName) -> void:
 	if phase == &"windup":
@@ -430,7 +495,7 @@ func save_trial(note: String) -> Error:
 func save_setup() -> bool:
 	var config := ConfigFile.new()
 	config.set_value("tuning", "motion", motion)
-	config.set_value("tuning", "weapons", arms)
+	config.set_value("tuning", "weapons_v2", arms)
 	config.set_value("tuning", "enemy", enemy_data)
 	config.set_value("tuning", "throw_ball", throw_data)
 	config.set_value("tuning", "feedback", options)
@@ -442,7 +507,7 @@ func load_setup() -> void:
 	if config.load(Trials.SAVE) != OK:
 		return
 	var saved_motion: Array = config.get_value("tuning", "motion", motion)
-	var saved_arms: Array = config.get_value("tuning", "weapons", arms)
+	var saved_arms: Array = config.get_value("tuning", "weapons_v2", arms)
 	for index in 2:
 		if index < saved_motion.size():
 			motion[index].merge(saved_motion[index], true)
@@ -468,7 +533,7 @@ func restore_defaults() -> void:
 		enemy_data = Tuning.ENEMY.duplicate()
 		throw_data = Tuning.THROW_BALL.duplicate()
 	if mode == 2:
-		arms[weapon_id] = (Tuning.FAST if weapon_id == 0 else Tuning.HEAVY).duplicate()
+		arms[weapon_id] = (Tuning.GAUNTLETS if weapon_id == 0 else Tuning.KUNAI).duplicate()
 	save_setup()
 	reset_trial()
 	panel.refresh()

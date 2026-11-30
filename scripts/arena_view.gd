@@ -1,9 +1,12 @@
 extends Node2D
 
 const ThrowBall = preload("res://scripts/throw_ball.gd")
+const Tuning = preload("res://scripts/tuning.gd")
 const HERO_IDLE := preload("res://assets/characters/red_ninja/red_ninja_video_idle.tres")
 const HERO_RUN := preload("res://assets/characters/red_ninja/red_ninja_video_run.tres")
 const HERO_ATTACK := preload("res://assets/characters/red_ninja/red_ninja_video_attack.tres")
+const HERO_PUNCH_COMBO := preload("res://assets/characters/red_ninja/red_ninja_video_punch_combo.tres")
+const HERO_THROW := preload("res://assets/characters/red_ninja/red_ninja_video_throw.tres")
 const HERO_JUMP := preload("res://assets/characters/red_ninja/red_ninja_video_jump.tres")
 const ENEMY_IDLE := preload("res://assets/characters/enemy_idle.png")
 const IDLE_ORIGIN := Vector2(23, 56)
@@ -12,6 +15,8 @@ const HERO_SPRITE_SCALE := 48.0 / 93.0
 const HERO_IDLE_BOUNDS := Rect2(Vector2(-88, -96) * HERO_SPRITE_SCALE, Vector2(118, 98) * HERO_SPRITE_SCALE)
 const HERO_RUN_BOUNDS := Rect2(Vector2(-85, -95) * HERO_SPRITE_SCALE, Vector2(121, 96) * HERO_SPRITE_SCALE)
 const HERO_ATTACK_BOUNDS := Rect2(Vector2(-109, -94) * HERO_SPRITE_SCALE, Vector2(160, 95) * HERO_SPRITE_SCALE)
+const HERO_COMBO_BOUNDS := Rect2(Vector2(-92, -95) * HERO_SPRITE_SCALE, Vector2(160, 98) * HERO_SPRITE_SCALE)
+const HERO_THROW_BOUNDS := Rect2(Vector2(-84, -103) * HERO_SPRITE_SCALE, Vector2(140, 106) * HERO_SPRITE_SCALE)
 const HERO_JUMP_BOUNDS := Rect2(Vector2(-90, -141) * HERO_SPRITE_SCALE, Vector2(132, 142) * HERO_SPRITE_SCALE)
 const MOVING_LANDING_SPEED := 60.0
 const MOVING_LANDING_TIME := 0.05
@@ -43,6 +48,8 @@ var font: Font
 var hero_idle_flash: Array[Texture2D]
 var hero_run_flash: Array[Texture2D]
 var hero_attack_flash: Array[Texture2D]
+var hero_punch_combo_flash: Dictionary[StringName, Array]
+var hero_throw_flash: Array[Texture2D]
 var hero_jump_flash: Dictionary[StringName, Array]
 var enemy_flash: Texture2D
 var world := Node2D.new()
@@ -58,6 +65,11 @@ func _ready() -> void:
 	hero_idle_flash = make_flash_frames(HERO_IDLE, &"idle")
 	hero_run_flash = make_flash_frames(HERO_RUN, &"run")
 	hero_attack_flash = make_flash_frames(HERO_ATTACK, &"attack")
+	var combo_texture: AtlasTexture = HERO_PUNCH_COMBO.get_frame_texture(&"punch_1", 0)
+	var combo_flash_atlas := make_flash_texture(combo_texture.atlas)
+	for animation in HERO_PUNCH_COMBO.get_animation_names():
+		hero_punch_combo_flash[StringName(animation)] = make_flash_frames(HERO_PUNCH_COMBO, StringName(animation), combo_flash_atlas)
+	hero_throw_flash = make_flash_frames(HERO_THROW, &"throw")
 	var jump_texture: AtlasTexture = HERO_JUMP.get_frame_texture(&"jump", 0)
 	var jump_flash_atlas := make_flash_texture(jump_texture.atlas)
 	for animation in HERO_JUMP.get_animation_names():
@@ -145,14 +157,19 @@ func update_hero_animation(delta: float) -> void:
 func current_attack_frame(player) -> int:
 	var age: float = player.age
 	var swing: Dictionary = player.swing
+	var anim: StringName = swing.get("anim", &"attack")
+	var clip: SpriteFrames = HERO_THROW if anim == &"throw" else (HERO_PUNCH_COMBO if HERO_PUNCH_COMBO.has_animation(anim) else HERO_ATTACK)
+	var clip_anim := anim if clip != HERO_ATTACK else &"attack"
+	var contact_frame := int(swing.get("contact_frame", ATTACK_CONTACT_FRAME))
+	var recovery_frame := int(swing.get("recovery_frame", ATTACK_RECOVERY_FRAME))
 	match player.attack_phase():
 		"windup":
-			return attack_segment_frame(age, swing.windup, 0, ATTACK_CONTACT_FRAME)
+			return attack_segment_frame(age, swing.windup, 0, contact_frame)
 		"active":
-			return attack_segment_frame(age - swing.windup, swing.active, ATTACK_CONTACT_FRAME, ATTACK_RECOVERY_FRAME)
+			return attack_segment_frame(age - swing.windup, swing.active, contact_frame, recovery_frame)
 		"recovery":
 			var recovery_age: float = age - swing.windup - swing.active
-			return attack_segment_frame(recovery_age, swing.recovery, ATTACK_RECOVERY_FRAME, HERO_ATTACK.get_frame_count(&"attack"))
+			return attack_segment_frame(recovery_age, swing.recovery, recovery_frame, clip.get_frame_count(clip_anim))
 	return -1
 
 func attack_segment_frame(age: float, duration: float, first: int, end: int) -> int:
@@ -258,9 +275,19 @@ func draw_arena() -> void:
 	var attack_frame := current_attack_frame(player)
 	var jump_animation := current_jump_animation(player)
 	if attack_frame >= 0:
-		hero_sprite = HERO_ATTACK.get_frame_texture(&"attack", attack_frame)
-		hero_flash = hero_attack_flash[attack_frame]
-		hero_bounds = HERO_ATTACK_BOUNDS
+		var attack_anim: StringName = player.swing.get("anim", &"attack")
+		if attack_anim == &"throw":
+			hero_sprite = HERO_THROW.get_frame_texture(&"throw", attack_frame)
+			hero_flash = hero_throw_flash[attack_frame]
+			hero_bounds = HERO_THROW_BOUNDS
+		elif HERO_PUNCH_COMBO.has_animation(attack_anim):
+			hero_sprite = HERO_PUNCH_COMBO.get_frame_texture(attack_anim, attack_frame)
+			hero_flash = hero_punch_combo_flash[attack_anim][attack_frame]
+			hero_bounds = HERO_COMBO_BOUNDS
+		else:
+			hero_sprite = HERO_ATTACK.get_frame_texture(&"attack", attack_frame)
+			hero_flash = hero_attack_flash[attack_frame]
+			hero_bounds = HERO_ATTACK_BOUNDS
 	elif jump_animation != &"":
 		var jump_frame := current_jump_frame(player, jump_animation)
 		hero_sprite = HERO_JUMP.get_frame_texture(jump_animation, jump_frame)
@@ -273,6 +300,7 @@ func draw_arena() -> void:
 	draw_actor(player.position, player.facing, hero_sprite, hero_flash, TEAL, lab.feedback.flash_amount(player), player.state == &"roll", player.hp <= 0, offset, hero_bounds)
 	if lab.ball != null:
 		draw_ball(lab.ball)
+	draw_kunais()
 	if player.state == &"roll" and player.invulnerable():
 		world.draw_arc(player.position - Vector2(0, 19), 23, 0, TAU, 22, BLUE, 2.0, true)
 	if lab.options.boxes:
@@ -289,6 +317,31 @@ func draw_ball(ball: ThrowBall) -> void:
 	world.draw_circle(ball.position, 4.0, GOLD)
 	var fraction := clampf(ball.remaining / ball.fuse_time, 0.0, 1.0)
 	world.draw_arc(ball.position, ThrowBall.RADIUS + 3.0, -PI / 2, -PI / 2 + TAU * fraction, 28, color, 2.2, true)
+
+func draw_kunais() -> void:
+	for k in lab.kunais:
+		var px := roundf(k.position.x / 2.0) * 2.0
+		var py := roundf(k.position.y / 2.0) * 2.0
+		var d: float = k.facing
+		var tail_len := minf(34.0, float(k.traveled) + 8.0)
+		var tail_start_x := minf(px - d * tail_len, px - d * 6.0)
+		var tail_end_x := maxf(px - d * tail_len, px - d * 6.0)
+		world.draw_rect(Rect2(tail_start_x, py - 1.0, maxf(2.0, tail_end_x - tail_start_x), 2.0), Color("#2ce8d8", 0.72))
+		var bright_len := tail_len * 0.55
+		var bright_start_x := minf(px - d * bright_len, px - d * 4.0)
+		var bright_end_x := maxf(px - d * bright_len, px - d * 4.0)
+		world.draw_rect(Rect2(bright_start_x, py - 1.0, maxf(2.0, bright_end_x - bright_start_x), 2.0), Color("#bdfcff", 0.92))
+		# Ring pommel (#8fa8b8)
+		var ring_x := px - d * 12.0
+		world.draw_rect(Rect2(ring_x - 2.0, py - 2.0, 4.0, 4.0), Color("#8fa8b8"))
+		# Dark grip (#263442)
+		var grip_x := minf(px - d * 8.0, px - d * 4.0)
+		world.draw_rect(Rect2(grip_x, py - 1.0, 4.0, 2.0), Color("#263442"))
+		# Diamond blade (#d8ebf4 + white top glint + cyan tip)
+		var blade_left := minf(px - d * 4.0, px + d * 6.0)
+		world.draw_rect(Rect2(blade_left, py - 2.0, 10.0, 4.0), Color("#d8ebf4"))
+		world.draw_rect(Rect2(blade_left + 1.0, py - 2.0, 8.0, 2.0), Color.WHITE)
+		world.draw_rect(Rect2(px + d * 6.0 - 1.0, py - 1.0, 2.0, 2.0), TEAL)
 
 func draw_blast() -> void:
 	if lab.blast_time <= 0.0:
@@ -317,7 +370,12 @@ func draw_enemy_range(enemy) -> void:
 func draw_player_range(player) -> void:
 	var phase: String = player.attack_phase()
 	if lab.options.boxes and (phase == "active" or phase == "windup"):
-		draw_range(lab.hit_rect(player.position, player.facing, player.swing.reach), TEAL, phase == "active")
+		if bool(player.swing.get("is_projectile", false)):
+			var reach := float(player.swing.reach)
+			var left: float = player.position.x if player.facing > 0.0 else player.position.x - reach
+			draw_range(Rect2(left, player.position.y - 42.0, reach, 16.0), TEAL, phase == "active")
+		else:
+			draw_range(lab.hit_rect(player.position, player.facing, player.swing.reach), TEAL, phase == "active")
 
 func draw_range(zone: Rect2, color: Color, active: bool) -> void:
 	world.draw_rect(zone, Color(color, 0.24 if active else 0.10))
@@ -348,7 +406,15 @@ func draw_overlay() -> void:
 	txt(Vector2(45, 180), "玩家 · " + player_state, 15, TEAL)
 	var status := "%s   ·   %.1f s   ·   横向速度 %+d px/s" % [lab.PROFILES[lab.profile_id], lab.elapsed, roundi(player.velocity.x)]
 	if mode > 0:
-		status = "%s   ·   %.1f s" % [lab.WEAPONS[lab.arm_index()], lab.elapsed]
+		var weapon_status := "苦无 · 单发"
+		if lab.arm_index() == 0:
+			if player.state == &"attack":
+				weapon_status = "拳套 · " + str(player.swing.get("combo_label", "四连段"))
+			elif player.combo_timer > 0.0:
+				weapon_status = "拳套 · 下段 " + str(Tuning.GAUNTLET_COMBO[player.next_combo_step].label)
+			else:
+				weapon_status = "拳套 · 四连段"
+		status = "%s   ·   %.1f s" % [weapon_status, lab.elapsed]
 		if lab.ball != null:
 			status += "    ·    爆炸 %.1f s · %s" % [lab.ball.remaining, "目标：玩家" if lab.ball.targets_player else "目标：敌人"]
 		hp_meter(Vector2(47, 191), player.hp, player.MAX_HP, TEAL)

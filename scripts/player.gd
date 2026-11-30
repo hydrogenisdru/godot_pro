@@ -1,10 +1,12 @@
 extends CharacterBody2D
 
+const Tuning = preload("res://scripts/tuning.gd")
 const BODY := Vector2(28, 48)
 const GRAVITY := 1500.0
 const JUMP_RELEASE_SPEED_FACTOR := 0.55
 const MAX_HP := 5
 const HURT_TIME := 0.24
+const COMBO_RESET_TIME := 0.45
 
 var movement: Dictionary
 var weapon: Dictionary
@@ -25,6 +27,9 @@ var roll_cooldown := 0.0
 var attack_enabled := false
 var spent_swing := false
 var hurt_brake := 660.0
+var combo_step := 0
+var next_combo_step := 0
+var combo_timer := 0.0
 
 signal action_started(action: StringName, buffered: bool)
 signal attack_became_active
@@ -56,6 +61,9 @@ func reset(at: Vector2) -> void:
 	roll_buffer = -1.0
 	attack_buffer = -1.0
 	spent_swing = false
+	combo_step = 0
+	next_combo_step = 0
+	combo_timer = 0.0
 	reset_physics_interpolation()
 
 func sample_inputs() -> void:
@@ -83,6 +91,10 @@ func step(delta: float) -> void:
 		air_jump_used = false
 	velocity.y += GRAVITY * delta
 	var axis := Input.get_axis("move_left", "move_right")
+	if state == &"ready":
+		combo_timer = maxf(0.0, combo_timer - delta)
+		if combo_timer <= 0.0:
+			next_combo_step = 0
 
 	match state:
 		&"roll":
@@ -90,8 +102,16 @@ func step(delta: float) -> void:
 				state = &"ready"
 				roll_cooldown = 0.13
 		&"attack":
-			if age >= swing.windup + swing.active + swing.recovery:
+			if str(swing.get("kind", "")) == "gauntlet" and combo_step < Tuning.GAUNTLET_COMBO.size() - 1 and attack_phase() == "recovery" and queued(attack_buffer) and attack_enabled:
+				start_combo_attack(combo_step + 1, axis)
+			elif age >= float(swing.windup) + float(swing.active) + float(swing.recovery):
 				state = &"ready"
+				if str(swing.get("kind", "")) == "gauntlet" and combo_step < Tuning.GAUNTLET_COMBO.size() - 1:
+					next_combo_step = combo_step + 1
+					combo_timer = COMBO_RESET_TIME
+				else:
+					next_combo_step = 0
+					combo_timer = 0.0
 		&"hurt":
 			if age >= HURT_TIME:
 				state = &"ready"
@@ -101,13 +121,14 @@ func step(delta: float) -> void:
 			facing = signf(axis)
 		if queued(roll_buffer) and is_on_floor() and roll_cooldown <= 0.0:
 			velocity.x = facing * maxf(facing * velocity.x, movement.roll_speed)
+			combo_step = 0
+			next_combo_step = 0
+			combo_timer = 0.0
 			start_action(&"roll")
 			roll_buffer = -1.0
 		elif queued(attack_buffer) and attack_enabled:
-			swing = weapon.duplicate()
-			spent_swing = false
-			start_action(&"attack")
-			attack_buffer = -1.0
+			var step_to_run := next_combo_step if (str(weapon.get("kind", "")) == "gauntlet" and combo_timer > 0.0) else 0
+			start_combo_attack(step_to_run, axis)
 		elif queued(jump_buffer) and (coyote > 0.0 or not air_jump_used):
 			perform_jump(coyote <= 0.0)
 
@@ -121,24 +142,84 @@ func step(delta: float) -> void:
 	var grounded := is_on_floor() and velocity.y >= 0.0
 	match state:
 		&"attack":
-			if swing.move_factor == 0.0:
+			if float(swing.move_factor) == 0.0:
 				velocity.x = 0.0
+			elif attack_phase() == "active" and float(swing.get("lunge", 0.0)) > 0.0 and absf(velocity.x) > float(movement.speed) * float(swing.move_factor):
+				velocity.x = move_toward(velocity.x, facing * float(movement.speed) * float(swing.move_factor), float(movement.brake) * 0.55 * delta)
 			else:
-				apply_horizontal_inertia(axis, movement.speed * swing.move_factor, grounded, delta)
+				apply_horizontal_inertia(axis, float(movement.speed) * float(swing.move_factor), grounded, delta)
 		&"ready":
 			apply_horizontal_inertia(axis, movement.speed, grounded, delta)
 		&"hurt":
 			velocity.x = move_toward(velocity.x, 0.0, hurt_brake * delta)
 
+	var becoming_active := (not was_attacking) and (attack_phase() == "active")
+	if becoming_active:
+		var lunge := float(swing.get("lunge", 0.0))
+		if lunge > 0.0:
+			velocity.x = facing * maxf(facing * velocity.x, lunge)
+
 	var landing_speed := velocity.y
 	move_and_slide()
 	if not was_on_floor and is_on_floor() and landing_speed > GRAVITY * delta:
 		landing_age = 0.0
-	if not was_attacking and attack_phase() == "active":
+	if becoming_active:
 		attack_became_active.emit()
 	jump_buffer = next_buffer(jump_buffer, delta)
 	roll_buffer = next_buffer(roll_buffer, delta)
 	attack_buffer = next_buffer(attack_buffer, delta)
+
+func build_swing(step_index: int) -> Dictionary:
+	var built := weapon.duplicate()
+	if str(weapon.get("kind", "gauntlet")) == "gauntlet":
+		var clamped := clampi(step_index, 0, Tuning.GAUNTLET_COMBO.size() - 1)
+		var stage: Dictionary = Tuning.GAUNTLET_COMBO[clamped]
+		built.windup = float(weapon.windup) * float(stage.windup_scale)
+		built.active = float(weapon.active) * float(stage.active_scale)
+		built.recovery = float(weapon.recovery) * float(stage.recovery_scale)
+		built.reach = float(weapon.reach) * float(stage.reach_scale)
+		built.damage = maxf(1.0, roundf(float(weapon.damage) + float(stage.damage_bonus)))
+		built.interrupts = bool(weapon.interrupts) or bool(stage.interrupts)
+		built.combo_step = clamped
+		built.combo_label = str(stage.label)
+		built.anim = stage.anim
+		built.contact_frame = int(stage.contact_frame)
+		built.recovery_frame = int(stage.recovery_frame)
+		built.lunge = float(stage.lunge)
+		built.heavy = bool(stage.heavy)
+		built.vfx_style = stage.vfx_style
+		built.vfx_y_offset = float(stage.vfx_y_offset)
+		built.stop_scale = float(stage.stop_scale)
+		built.kb_scale = float(stage.kb_scale)
+		built.hit_sound = str(stage.hit_sound)
+		built.is_projectile = false
+	else:
+		built.combo_step = 0
+		built.combo_label = "单发"
+		built.anim = &"throw"
+		built.contact_frame = 5
+		built.recovery_frame = 8
+		built.lunge = 0.0
+		built.heavy = false
+		built.vfx_style = &"kunai_cast"
+		built.vfx_y_offset = -33.0
+		built.stop_scale = 0.48
+		built.kb_scale = 0.28
+		built.hit_sound = "kunai_hit"
+		built.is_projectile = true
+		built.projectile_speed = float(weapon.get("projectile_speed", 780.0))
+	return built
+
+func start_combo_attack(step_index: int, axis: float) -> void:
+	if absf(axis) > 0.01:
+		facing = signf(axis)
+	combo_step = step_index
+	next_combo_step = 0
+	combo_timer = 0.0
+	swing = build_swing(step_index)
+	spent_swing = false
+	start_action(&"attack")
+	attack_buffer = -1.0
 
 func perform_jump(in_air: bool) -> void:
 	var height: float = movement.air_jump_height if in_air else movement.jump_height
@@ -202,6 +283,9 @@ func receive_hit(horizontal_impulse: float, brake: float) -> bool:
 	age = 0.0
 	swing = {}
 	spent_swing = true
+	combo_step = 0
+	next_combo_step = 0
+	combo_timer = 0.0
 	jump_buffer = -1.0
 	roll_buffer = -1.0
 	attack_buffer = -1.0
