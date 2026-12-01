@@ -16,6 +16,18 @@ const MOVEMENT_B := {
 }
 const ENEMY := {"speed": 118.0, "reach": 118.0, "windup": 0.57, "active": 0.12, "recovery": 0.57, "stagger": 0.28}
 const THROW_BALL := {"fuse": 2.4}
+const COUNTER := {
+	"windup": 0.03, "active": 0.18, "recovery": 0.24,
+	"follow_up": 0.38, "stagger": 0.60, "stop_time": 0.12,
+}
+const COUNTER_FIELDS := [
+	["windup", "迎击前摇", 0, 0.30, 0.005, "ms"],
+	["active", "招架有效段", 0.02, 0.50, 0.005, "ms"],
+	["recovery", "空架后摇", 0.05, 0.75, 0.005, "ms"],
+	["follow_up", "反击窗口", 0.10, 0.75, 0.005, "ms"],
+	["stagger", "敌人硬直", 0.16, 1.20, 0.01, "ms"],
+	["stop_time", "招架停顿", 0, 0.25, 0.005, "ms"],
+]
 const FEEDBACK := {
 	"stop_time": 0.05,
 	"flash_time": 0.10, "flash_strength": 0.85,

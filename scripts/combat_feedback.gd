@@ -2,6 +2,7 @@ extends RefCounted
 
 const PX := 2.0
 const DEFAULT_SPARK_COLOR := Color("#fff0ad")
+const PARRY_SPARK_TIME := 0.19
 
 class HitEffect:
 	var actor: CharacterBody2D
@@ -11,6 +12,7 @@ class HitEffect:
 	var damage: int
 	var accent := Color.TRANSPARENT
 	var heavy := false
+	var parry := false
 	var age := 0.0
 	var lifetime := 0.0
 	var particles := PackedVector2Array()
@@ -80,6 +82,16 @@ func add_hit(actor: CharacterBody2D, bounds: Rect2, contact: Vector2, direction:
 			hit.particles.append(Vector2(cos(angle) * direction, sin(angle)) * speed)
 	hits.append(hit)
 
+func add_parry(contact: Vector2, direction: float) -> void:
+	if not enabled.spark:
+		return
+	var spark := HitEffect.new()
+	spark.parry = true
+	spark.contact = contact
+	spark.direction = direction
+	spark.lifetime = PARRY_SPARK_TIME
+	hits.append(spark)
+
 func add_slash(attacker: CharacterBody2D, facing: float, reach: float, heavy: bool, color: Color, style := &"slash", y_offset := -34.0) -> void:
 	if not enabled.slash:
 		return
@@ -128,12 +140,32 @@ func draw_effects(canvas: Node2D, font: Font) -> void:
 		else:
 			draw_slash(canvas, slash)
 	for hit in hits:
+		if hit.parry:
+			if enabled.spark:
+				draw_parry_spark(canvas, hit)
+			continue
 		if enabled.particles and hit.age < settings.particle_time:
 			draw_particles(canvas, hit)
 		if enabled.spark and hit.age < settings.spark_time:
 			draw_spark(canvas, hit)
 		if enabled.damage_number and hit.age < settings.number_time:
 			draw_number(canvas, font, hit)
+
+func draw_parry_spark(canvas: Node2D, spark: HitEffect) -> void:
+	var progress := spark.age / spark.lifetime
+	var opacity := 1.0 - progress
+	var gold := Color("#ffc75b")
+	var pale := Color("#fff5d6")
+	var radius := lerpf(6.0, 29.0, ease(progress, 0.43))
+	draw_px_mach_ring(canvas, spark.contact, radius, radius * 0.84, spark.direction, progress, gold, pale, opacity)
+	for angle in [-0.9, -0.35, 0.35, 0.9]:
+		var ray := Vector2(cos(angle) * spark.direction, sin(angle))
+		var tip := spark.contact + ray * radius * 1.3
+		draw_px_rect(canvas, tip.x, tip.y, PX * 2.0, PX, Color(pale, opacity))
+	if progress < 0.4:
+		var at := spark.contact
+		draw_px_rect(canvas, at.x - 6.0, at.y - PX, 12.0, PX * 2.0, Color(pale, opacity))
+		draw_px_rect(canvas, at.x - PX, at.y - 6.0, PX * 2.0, 12.0, Color(Color.WHITE, opacity))
 
 func snap_px(value: float) -> float:
 	return roundf(value / PX) * PX

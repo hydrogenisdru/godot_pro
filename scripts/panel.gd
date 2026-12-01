@@ -120,6 +120,7 @@ func refresh() -> void:
 		tabs.add_child(button)
 	fields.add_child(label("调参或切换方案会重开试验", 13, MUTED))
 	if lab.mode > 0:
+		section("迎击 · I", "counter", lab.counter_data, Tuning.COUNTER_FIELDS)
 		section("副武器 · 爆炸球", "throw", lab.throw_data, Tuning.THROW_FIELDS)
 	if lab.mode == 2:
 		section("当前武器", "weapon", lab.arms[lab.arm_index()], Tuning.W_FIELDS)

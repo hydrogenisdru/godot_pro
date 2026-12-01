@@ -8,6 +8,7 @@ const HERO_ATTACK := preload("res://assets/characters/red_ninja/red_ninja_video_
 const HERO_PUNCH_COMBO := preload("res://assets/characters/red_ninja/red_ninja_video_punch_combo.tres")
 const HERO_THROW := preload("res://assets/characters/red_ninja/red_ninja_video_throw.tres")
 const HERO_JUMP := preload("res://assets/characters/red_ninja/red_ninja_video_jump.tres")
+const HERO_COUNTER := preload("res://assets/characters/red_ninja/red_ninja_video_counter.tres")
 const ENEMY_IDLE := preload("res://assets/characters/enemy_idle.png")
 const IDLE_ORIGIN := Vector2(23, 56)
 const IDLE_BOUNDS := Rect2(-IDLE_ORIGIN, Vector2(64, 64))
@@ -18,6 +19,7 @@ const HERO_ATTACK_BOUNDS := Rect2(Vector2(-109, -94) * HERO_SPRITE_SCALE, Vector
 const HERO_COMBO_BOUNDS := Rect2(Vector2(-92, -95) * HERO_SPRITE_SCALE, Vector2(160, 98) * HERO_SPRITE_SCALE)
 const HERO_THROW_BOUNDS := Rect2(Vector2(-84, -103) * HERO_SPRITE_SCALE, Vector2(140, 106) * HERO_SPRITE_SCALE)
 const HERO_JUMP_BOUNDS := Rect2(Vector2(-90, -141) * HERO_SPRITE_SCALE, Vector2(132, 142) * HERO_SPRITE_SCALE)
+const HERO_COUNTER_BOUNDS := Rect2(Vector2(-84, -94) * HERO_SPRITE_SCALE, Vector2(140, 96) * HERO_SPRITE_SCALE)
 const MOVING_LANDING_SPEED := 60.0
 const MOVING_LANDING_TIME := 0.05
 const ATTACK_CONTACT_FRAME := 6
@@ -37,6 +39,10 @@ const PLAYER_BODY := Vector2(28, 48)
 const ENEMY_BODY := Vector2(34, 52)
 const PHASE_NAMES := {"windup": "前摇", "active": "有效段", "recovery": "后摇", "chase": "追击", "stagger": "受击硬直", "dead": "倒下"}
 const PLAYER_NAMES := {"ready": "可行动", "roll": "翻滚", "hurt": "受击硬直", "dead": "倒下"}
+const COUNTER_NAMES := {
+	&"counter_windup": "迎击起手", &"counter_active": "招架有效",
+	&"counter_recovery": "迎击后摇", &"counter_success": "J 强化反击",
+}
 const OBJECTIVES := [
 	"对比 A/B 方案的起步、松键滑行、反向制动、空中惯性和翻滚余速。",
 	"观察抬手与提示音。试着走出范围、翻滚穿过或等待后摇再出手。",
@@ -51,6 +57,7 @@ var hero_attack_flash: Array[Texture2D]
 var hero_punch_combo_flash: Dictionary[StringName, Array]
 var hero_throw_flash: Array[Texture2D]
 var hero_jump_flash: Dictionary[StringName, Array]
+var hero_counter_flash: Dictionary[StringName, Array]
 var enemy_flash: Texture2D
 var world := Node2D.new()
 var idle_time := 0.0
@@ -74,6 +81,10 @@ func _ready() -> void:
 	var jump_flash_atlas := make_flash_texture(jump_texture.atlas)
 	for animation in HERO_JUMP.get_animation_names():
 		hero_jump_flash[StringName(animation)] = make_flash_frames(HERO_JUMP, StringName(animation), jump_flash_atlas)
+	var counter_texture: AtlasTexture = HERO_COUNTER.get_frame_texture(&"counter_windup", 0)
+	var counter_flash_atlas := make_flash_texture(counter_texture.atlas)
+	for animation in HERO_COUNTER.get_animation_names():
+		hero_counter_flash[StringName(animation)] = make_flash_frames(HERO_COUNTER, StringName(animation), counter_flash_atlas)
 	enemy_flash = make_flash_texture(ENEMY_IDLE)
 	var frame := Panel.new()
 	frame.position = ARENA_FRAME.position
@@ -175,6 +186,20 @@ func current_attack_frame(player) -> int:
 func attack_segment_frame(age: float, duration: float, first: int, end: int) -> int:
 	return clampi(first + floori(age / duration * (end - first)), first, end - 1)
 
+func current_counter_frame(player, animation: StringName) -> int:
+	var elapsed: float = player.age
+	var duration: float = player.counter.recovery
+	match animation:
+		&"counter_windup":
+			duration = player.counter.windup
+		&"counter_active":
+			elapsed -= float(player.counter.windup)
+			duration = player.counter.active
+		&"counter_recovery":
+			if player.state != &"counter_success":
+				elapsed -= float(player.counter.windup) + float(player.counter.active)
+	return attack_segment_frame(elapsed, duration, 0, HERO_COUNTER.get_frame_count(animation))
+
 func current_jump_animation(player) -> StringName:
 	if player.state != &"ready":
 		return &""
@@ -274,7 +299,13 @@ func draw_arena() -> void:
 	var hero_bounds := HERO_IDLE_BOUNDS
 	var attack_frame := current_attack_frame(player)
 	var jump_animation := current_jump_animation(player)
-	if attack_frame >= 0:
+	var counter_animation: StringName = &"counter_recovery" if player.state == &"counter_success" else player.counter_phase()
+	if not counter_animation.is_empty():
+		var index := current_counter_frame(player, counter_animation)
+		hero_sprite = HERO_COUNTER.get_frame_texture(counter_animation, index)
+		hero_flash = hero_counter_flash[counter_animation][index]
+		hero_bounds = HERO_COUNTER_BOUNDS
+	elif attack_frame >= 0:
 		var attack_anim: StringName = player.swing.get("anim", &"attack")
 		if attack_anim == &"throw":
 			hero_sprite = HERO_THROW.get_frame_texture(&"throw", attack_frame)
@@ -403,6 +434,9 @@ func draw_overlay() -> void:
 	var enemy = lab.enemy
 	var mode: int = lab.mode
 	var player_state: String = PHASE_NAMES.get(player.attack_phase(), PLAYER_NAMES.get(str(player.state), ""))
+	var counter_state: StringName = &"counter_success" if player.state == &"counter_success" else player.counter_phase()
+	if COUNTER_NAMES.has(counter_state):
+		player_state = COUNTER_NAMES[counter_state]
 	txt(Vector2(45, 180), "玩家 · " + player_state, 15, TEAL)
 	var status := "%s   ·   %.1f s   ·   横向速度 %+d px/s" % [lab.PROFILES[lab.profile_id], lab.elapsed, roundi(player.velocity.x)]
 	if mode > 0:
@@ -430,7 +464,7 @@ func draw_overlay() -> void:
 	draw_metrics(mode)
 	var controls := "A / D 或 ← / →  移动       Space / W  短按低跳，长按高跳       K / Shift  翻滚"
 	if mode > 0:
-		controls += "       J  攻击       L  投球"
+		controls += "       J  攻击       I  迎击       L  投球"
 	txt(Vector2(30, 749), controls, 15)
 	var shortcut := "1–3 切换实验    R 重开    P 暂停"
 	if mode == 0 or mode == 2:
@@ -451,7 +485,9 @@ func draw_metrics(mode: int) -> void:
 		sentence = "试法    比较短按和长按的跳高。空中松开再按，可以二段跳。"
 	else:
 		cards = [["攻击 / 命中", "%d / %d" % [counts.attack, counts.hit]], ["避伤 / 受击", "%d / %d" % [counts.dodge, counts.hurt]], ["反击 / 打断", "%d / %d" % [counts.punish, counts.interrupt]], ["命中距离", "—" if counts.hit == 0 else "%d px" % roundi(lab.hit_distance / maxi(1, counts.hit))]]
-		sentence = "敌人出招 %d    脱离攻击范围 %d    前摇出手 %d    后摇出手 %d" % [counts.enemy_attack, counts.spacing, counts.early, counts.late]
+		sentence = "敌人出招 %d    脱离攻击范围 %d    前摇出手 %d    后摇出手 %d    迎击 %d    招架 %d" % [
+			counts.enemy_attack, counts.spacing, counts.early, counts.late, counts.counter, counts.parry
+		]
 	for i in cards.size():
 		var x := 47.0 + i * 215.0
 		txt(Vector2(x, 642), cards[i][0], 14, MUTED)

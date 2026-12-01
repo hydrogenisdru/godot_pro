@@ -13,18 +13,22 @@ const KunaiProjectile = preload("res://scripts/kunai_projectile.gd")
 const FLOOR := 555.0
 const PLATFORM := Rect2(375, 428, 253, 13)
 const FLOOR_RECT := Rect2(30, FLOOR, 866, 32)
+const COUNTER_BALL_SPEED_SCALE := 1.55
+const COUNTER_BALL_MIN_FUSE := 0.55
 const MODES := ["角色手感", "战斗决策", "武器差异"]
 const WEAPONS := ["拳套", "苦无"]
 const PROFILES := ["A · 灵敏", "B · 惯性"]
 const COUNTERS := [
 	"jump", "air_jump", "roll", "buffered", "attack", "hit", "hurt", "dodge", "spacing",
 	"enemy_attack", "early", "late", "punish", "interrupt",
+	"counter", "parry",
 ]
 
 var motion := [Tuning.MOVEMENT_A.duplicate(), Tuning.MOVEMENT_B.duplicate()]
 var arms := [Tuning.GAUNTLETS.duplicate(), Tuning.KUNAI.duplicate()]
 var enemy_data: Dictionary = Tuning.ENEMY.duplicate()
 var throw_data: Dictionary = Tuning.THROW_BALL.duplicate()
+var counter_data: Dictionary = Tuning.COUNTER.duplicate()
 var options := Tuning.FEEDBACK_SWITCHES.merged({"sound": true, "boxes": false})
 var feedback_values := Tuning.FEEDBACK.duplicate()
 var feedback := CombatFeedback.new(feedback_values, options)
@@ -62,6 +66,7 @@ func _ready() -> void:
 	bind_keys("roll", [KEY_K, KEY_SHIFT])
 	bind_keys("attack", [KEY_J])
 	bind_keys("throw_ball", [KEY_L])
+	bind_keys("counter", [KEY_I])
 	load_setup()
 	stage_body(FLOOR_RECT)
 	stage_body(Rect2(6, 198, 24, FLOOR - 198))
@@ -85,6 +90,7 @@ func _ready() -> void:
 		"punch_heavy": build_sound(135.0, 0.155, -0.58, 0.48),
 		"kunai_throw": build_sound(760.0, 0.055, -0.35, 0.20),
 		"kunai_hit": build_sound(520.0, 0.075, -0.42, 0.25),
+		"parry": build_sound(920.0, 0.14, 0.30, 0.45),
 	}
 	view = ArenaView.new()
 	view.lab = self
@@ -166,6 +172,7 @@ func reset_trial() -> void:
 	motion_platform.collision_layer = 1 if mode == 0 else 0
 	player.movement = motion[profile_id]
 	player.weapon = arms[arm_index()]
+	player.counter = counter_data
 	player.attack_enabled = mode > 0
 	player.reset(Vector2(206, FLOOR))
 	enemy.profile = enemy_data
@@ -179,7 +186,7 @@ func reset_trial() -> void:
 	feedback.clear()
 	enemy_evaded = false
 	outcome = ""
-	message = "输入移动、跳跃或翻滚开始" if mode == 0 else "输入移动、跳跃、攻击、翻滚或投掷开始"
+	message = "输入移动、跳跃或翻滚开始" if mode == 0 else "输入移动、攻击或迎击开始"
 
 func toggle_pause() -> void:
 	paused = not paused
@@ -197,7 +204,7 @@ func _physics_process(delta: float) -> void:
 		started = (
 			Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right")
 			or player.jump_buffer >= 0.0 or player.roll_buffer >= 0.0 or player.attack_buffer >= 0.0
-			or wants_throw
+			or player.counter_requested or wants_throw
 		)
 		if not started:
 			player.step(delta)
@@ -218,7 +225,8 @@ func _physics_process(delta: float) -> void:
 	if wants_throw:
 		throw_ball()
 	enemy.step(delta, player.position, enemy_ball_direction())
-	advance_ball(delta)
+	if advance_ball(delta):
+		return
 	advance_kunais(delta)
 	if player.hp > 0 and enemy.hp > 0:
 		resolve_hits()
@@ -248,17 +256,27 @@ func enemy_ball_direction() -> float:
 	var zone := hit_rect(enemy.position, direction, enemy.profile.reach)
 	return direction if ball.intersects(zone, ThrowBall.RADIUS) else 0.0
 
-func advance_ball(delta: float) -> void:
+func advance_ball(delta: float) -> bool:
 	if ball == null:
-		return
+		return false
+	var can_parry := ball.targets_player and player.counter_phase() == &"counter_active"
+	var player_bounds := hurt_rect(player.position, Player.BODY)
+	if can_parry and ball.intersects(player_bounds, ThrowBall.RADIUS):
+		parry_ball(player_bounds)
+		return true
 	var striker_bounds := Rect2()
 	if ball.ignored_body == player:
-		striker_bounds = hurt_rect(player.position, Player.BODY)
+		striker_bounds = player_bounds
 	elif ball.ignored_body == enemy:
 		striker_bounds = hurt_rect(enemy.position, Enemy.BODY)
-	ball.step(delta, striker_bounds)
+	if ball.step(delta, striker_bounds, player if can_parry else null):
+		parry_ball(player_bounds)
+		return true
 	if ball.remaining > 0.0001:
-		return
+		return false
+	if can_parry and ball.intersects(player_bounds, ThrowBall.BLAST_RADIUS):
+		parry_ball(player_bounds)
+		return true
 
 	blast_position = ball.position
 	blast_time = 0.28
@@ -282,6 +300,28 @@ func advance_ball(delta: float) -> void:
 	if not dealt_damage:
 		play_sound("blast")
 	clear_ball()
+	return false
+
+func parry_ball(player_bounds: Rect2) -> void:
+	var direction := signf(ball.position.x - player.position.x)
+	if is_zero_approx(direction):
+		direction = signf(-ball.velocity.x)
+	if is_zero_approx(direction):
+		direction = player.facing
+	var contact := ball.position.clamp(player_bounds.position, player_bounds.end)
+	ball.deflect(player, direction, false, COUNTER_BALL_SPEED_SCALE)
+	ball.remaining = maxf(ball.remaining, COUNTER_BALL_MIN_FUSE)
+	ball.fuse_time = maxf(ball.fuse_time, ball.remaining)
+	complete_counter(direction, contact)
+	message = "招架弹球 · 爆炸将攻击敌人"
+
+func complete_counter(direction: float, contact: Vector2) -> void:
+	player.complete_counter(direction)
+	counts.parry += 1
+	if options.freeze:
+		freeze = maxf(freeze, float(counter_data.stop_time))
+	feedback.add_parry(contact, direction)
+	play_sound("parry")
 
 func hit_rect(at: Vector2, direction: float, reach: float) -> Rect2:
 	var left := at.x if direction > 0.0 else at.x - reach
@@ -358,7 +398,13 @@ func resolve_hits() -> void:
 	var player_bounds := hurt_rect(player.position, Player.BODY)
 	if enemy.spent_swing or not zone.intersects(player_bounds):
 		return
-	if player.invulnerable():
+	if player.counter_phase() == &"counter_active":
+		var direction := -enemy.facing
+		enemy.stagger(float(counter_data.stagger))
+		feedback.cancel_slash(enemy)
+		complete_counter(direction, zone.intersection(player_bounds).get_center())
+		message = "招架成功 · 敌人硬直"
+	elif player.invulnerable():
 		if not enemy_evaded:
 			enemy_evaded = true
 			counts.dodge += 1
@@ -470,6 +516,8 @@ func change_parameter(group: String, key: String, value: Variant) -> void:
 			arms[arm_index()][key] = value
 		"throw":
 			throw_data[key] = value
+		"counter":
+			counter_data[key] = value
 		"feedback":
 			feedback_values[key] = value
 	save_setup()
@@ -498,6 +546,7 @@ func save_setup() -> bool:
 	config.set_value("tuning", "weapons_v2", arms)
 	config.set_value("tuning", "enemy", enemy_data)
 	config.set_value("tuning", "throw_ball", throw_data)
+	config.set_value("tuning", "counter", counter_data)
 	config.set_value("tuning", "feedback", options)
 	config.set_value("tuning", "feedback_values", feedback_values)
 	return config.save(Trials.SAVE) == OK
@@ -515,6 +564,7 @@ func load_setup() -> void:
 			arms[index].merge(saved_arms[index], true)
 	enemy_data.merge(config.get_value("tuning", "enemy", {}), true)
 	throw_data.merge(config.get_value("tuning", "throw_ball", {}), true)
+	counter_data.merge(config.get_value("tuning", "counter", {}), true)
 	var saved_options: Dictionary = config.get_value("tuning", "feedback", {}).duplicate()
 	saved_options.erase("boxes")
 	options.merge(saved_options, true)
@@ -532,6 +582,7 @@ func restore_defaults() -> void:
 	if mode > 0:
 		enemy_data = Tuning.ENEMY.duplicate()
 		throw_data = Tuning.THROW_BALL.duplicate()
+		counter_data = Tuning.COUNTER.duplicate()
 	if mode == 2:
 		arms[weapon_id] = (Tuning.GAUNTLETS if weapon_id == 0 else Tuning.KUNAI).duplicate()
 	save_setup()

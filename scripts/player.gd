@@ -11,6 +11,8 @@ const COMBO_RESET_TIME := 0.45
 var movement: Dictionary
 var weapon: Dictionary
 var swing: Dictionary
+var counter: Dictionary
+var counter_requested := false
 var state := &"ready"
 var age := 0.0
 var facing := 1.0
@@ -60,6 +62,7 @@ func reset(at: Vector2) -> void:
 	jump_buffer = -1.0
 	roll_buffer = -1.0
 	attack_buffer = -1.0
+	counter_requested = false
 	spent_swing = false
 	combo_step = 0
 	next_combo_step = 0
@@ -67,6 +70,7 @@ func reset(at: Vector2) -> void:
 	reset_physics_interpolation()
 
 func sample_inputs() -> void:
+	counter_requested = attack_enabled and state == &"ready" and is_on_floor() and Input.is_action_just_pressed("counter")
 	if hp <= 0 or state == &"hurt":
 		return
 	if Input.is_action_just_pressed("jump"):
@@ -115,6 +119,15 @@ func step(delta: float) -> void:
 		&"hurt":
 			if age >= HURT_TIME:
 				state = &"ready"
+		&"counter":
+			if age >= float(counter.windup) + float(counter.active) + float(counter.recovery):
+				state = &"ready"
+		&"counter_success":
+			if age >= float(counter.follow_up):
+				state = &"ready"
+			elif queued(attack_buffer):
+				var finisher := Tuning.GAUNTLET_COMBO.size() - 1
+				start_combo_attack(finisher if weapon.kind == "gauntlet" else 0, axis, true)
 
 	if state == &"ready":
 		if absf(axis) > 0.01:
@@ -126,6 +139,11 @@ func step(delta: float) -> void:
 			combo_timer = 0.0
 			start_action(&"roll")
 			roll_buffer = -1.0
+		elif counter_requested:
+			combo_step = 0
+			next_combo_step = 0
+			combo_timer = 0.0
+			start_action(&"counter")
 		elif queued(attack_buffer) and attack_enabled:
 			var step_to_run := next_combo_step if (str(weapon.get("kind", "")) == "gauntlet" and combo_timer > 0.0) else 0
 			start_combo_attack(step_to_run, axis)
@@ -141,6 +159,8 @@ func step(delta: float) -> void:
 
 	var grounded := is_on_floor() and velocity.y >= 0.0
 	match state:
+		&"counter", &"counter_success":
+			apply_horizontal_inertia(0.0, 0.0, grounded, delta)
 		&"attack":
 			if float(swing.move_factor) == 0.0:
 				velocity.x = 0.0
@@ -168,6 +188,7 @@ func step(delta: float) -> void:
 	jump_buffer = next_buffer(jump_buffer, delta)
 	roll_buffer = next_buffer(roll_buffer, delta)
 	attack_buffer = next_buffer(attack_buffer, delta)
+	counter_requested = false
 
 func build_swing(step_index: int) -> Dictionary:
 	var built := weapon.duplicate()
@@ -210,13 +231,17 @@ func build_swing(step_index: int) -> Dictionary:
 		built.projectile_speed = float(weapon.get("projectile_speed", 780.0))
 	return built
 
-func start_combo_attack(step_index: int, axis: float) -> void:
+func start_combo_attack(step_index: int, axis: float, counter_attack := false) -> void:
 	if absf(axis) > 0.01:
 		facing = signf(axis)
 	combo_step = step_index
 	next_combo_step = 0
 	combo_timer = 0.0
 	swing = build_swing(step_index)
+	if counter_attack and swing.is_projectile:
+		swing.damage += 1.0
+		swing.projectile_speed *= 1.25
+		swing.interrupts = true
 	spent_swing = false
 	start_action(&"attack")
 	attack_buffer = -1.0
@@ -260,11 +285,25 @@ func next_buffer(value: float, delta: float) -> float:
 func start_action(action: StringName) -> void:
 	state = action
 	age = 0.0
-	var buffered := roll_buffer > 0.001 if action == &"roll" else attack_buffer > 0.001
+	var buffered := (action == &"roll" and roll_buffer > 0.001) or (action == &"attack" and attack_buffer > 0.001)
 	action_started.emit(action, buffered)
 
 func invulnerable() -> bool:
 	return state == &"roll" and age >= movement.iframe_start and age < movement.iframe_end
+
+func counter_phase() -> StringName:
+	if state != &"counter":
+		return &""
+	if age < float(counter.windup):
+		return &"counter_windup"
+	if age < float(counter.windup) + float(counter.active):
+		return &"counter_active"
+	return &"counter_recovery"
+
+func complete_counter(direction: float) -> void:
+	facing = direction
+	state = &"counter_success"
+	age = 0.0
 
 func attack_phase() -> String:
 	if state != &"attack":

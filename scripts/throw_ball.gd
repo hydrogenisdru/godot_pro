@@ -26,9 +26,9 @@ func launch(thrower: PhysicsBody2D, direction: float, delay: float) -> void:
 	velocity = Vector2(direction * THROW_SPEED.x, THROW_SPEED.y)
 	ignore_striker(thrower)
 
-func deflect(striker: PhysicsBody2D, direction: float, toward_player: bool) -> void:
+func deflect(striker: PhysicsBody2D, direction: float, toward_player: bool, speed_scale := 1.0) -> void:
 	targets_player = toward_player
-	velocity = Vector2(direction * DEFLECT_SPEED.x, DEFLECT_SPEED.y)
+	velocity = Vector2(direction * DEFLECT_SPEED.x, DEFLECT_SPEED.y) * speed_scale
 	ignore_striker(striker)
 
 func ignore_striker(striker: PhysicsBody2D) -> void:
@@ -37,7 +37,7 @@ func ignore_striker(striker: PhysicsBody2D) -> void:
 	ignored_body = striker
 	add_collision_exception_with(striker)
 
-func step(delta: float, striker_bounds: Rect2) -> void:
+func step(delta: float, striker_bounds: Rect2, parry_target: PhysicsBody2D = null) -> bool:
 	var move_time := minf(delta, remaining)
 	remaining = maxf(0.0, remaining - delta)
 	if ignored_body != null and not intersects(striker_bounds.grow(1.0), RADIUS):
@@ -52,6 +52,8 @@ func step(delta: float, striker_bounds: Rect2) -> void:
 		var contact := move_and_collide(motion)
 		if contact == null:
 			break
+		if parry_target != null and contact.get_collider() == parry_target:
+			return true
 
 		var normal := contact.get_normal()
 		var speed_into_surface := velocity.dot(normal)
@@ -63,6 +65,7 @@ func step(delta: float, striker_bounds: Rect2) -> void:
 		if normal.y < -0.7 and rebound < 30.0:
 			rebound = 0.0
 		velocity = tangent * 0.88 + normal * rebound
+	return false
 
 func intersects(rect: Rect2, radius: float) -> bool:
 	var nearest := position.clamp(rect.position, rect.end)

@@ -83,14 +83,18 @@ func enter(next: StringName) -> void:
 
 func receive_hit(damage: int, extended_hitstun: bool, horizontal_impulse: float, brake: float) -> void:
 	hp = maxi(0, hp - damage)
-	swing = {}
-	spent_swing = true
 	knockback_velocity += horizontal_impulse
 	knockback_brake = brake
 	if hp == 0:
+		swing = {}
+		spent_swing = true
 		enter(&"dead")
 	else:
-		var duration: float = profile.stagger if extended_hitstun else HURT_TIME
-		var remaining := maxf(0.0, hurt_time - age) if state == &"stagger" else 0.0
-		hurt_time = maxf(duration, remaining)
-		enter(&"stagger")
+		stagger(float(profile.stagger) if extended_hitstun else HURT_TIME)
+
+func stagger(duration: float) -> void:
+	swing = {}
+	spent_swing = true
+	var remaining := maxf(0.0, hurt_time - age) if state == &"stagger" else 0.0
+	hurt_time = maxf(duration, remaining)
+	enter(&"stagger")
