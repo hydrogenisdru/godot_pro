@@ -9,6 +9,7 @@ const HERO_PUNCH_COMBO := preload("res://assets/characters/red_ninja/red_ninja_v
 const HERO_THROW := preload("res://assets/characters/red_ninja/red_ninja_video_throw.tres")
 const HERO_JUMP := preload("res://assets/characters/red_ninja/red_ninja_video_jump.tres")
 const HERO_COUNTER := preload("res://assets/characters/red_ninja/red_ninja_video_counter.tres")
+const HERO_ROLL := preload("res://assets/characters/red_ninja/red_ninja_video_roll.tres")
 const ENEMY_IDLE := preload("res://assets/characters/enemy_idle.png")
 const IDLE_ORIGIN := Vector2(23, 56)
 const IDLE_BOUNDS := Rect2(-IDLE_ORIGIN, Vector2(64, 64))
@@ -20,6 +21,9 @@ const HERO_COMBO_BOUNDS := Rect2(Vector2(-92, -95) * HERO_SPRITE_SCALE, Vector2(
 const HERO_THROW_BOUNDS := Rect2(Vector2(-84, -103) * HERO_SPRITE_SCALE, Vector2(140, 106) * HERO_SPRITE_SCALE)
 const HERO_JUMP_BOUNDS := Rect2(Vector2(-90, -141) * HERO_SPRITE_SCALE, Vector2(132, 142) * HERO_SPRITE_SCALE)
 const HERO_COUNTER_BOUNDS := Rect2(Vector2(-84, -94) * HERO_SPRITE_SCALE, Vector2(140, 96) * HERO_SPRITE_SCALE)
+const HERO_ROLL_BOUNDS := Rect2(Vector2(-90, -96) * HERO_SPRITE_SCALE, Vector2(150, 98) * HERO_SPRITE_SCALE)
+# Opacity of each previous physics pose, from nearest to farthest.
+const ROLL_TRAIL_OPACITIES := [0.52, 0.42, 0.33, 0.25, 0.17]
 const MOVING_LANDING_SPEED := 60.0
 const MOVING_LANDING_TIME := 0.05
 const ATTACK_CONTACT_FRAME := 6
@@ -58,6 +62,8 @@ var hero_punch_combo_flash: Dictionary[StringName, Array]
 var hero_throw_flash: Array[Texture2D]
 var hero_jump_flash: Dictionary[StringName, Array]
 var hero_counter_flash: Dictionary[StringName, Array]
+var hero_roll_flash: Dictionary[StringName, Array]
+var roll_trail: Array[Dictionary] = []
 var enemy_flash: Texture2D
 var world := Node2D.new()
 var idle_time := 0.0
@@ -72,19 +78,11 @@ func _ready() -> void:
 	hero_idle_flash = make_flash_frames(HERO_IDLE, &"idle")
 	hero_run_flash = make_flash_frames(HERO_RUN, &"run")
 	hero_attack_flash = make_flash_frames(HERO_ATTACK, &"attack")
-	var combo_texture: AtlasTexture = HERO_PUNCH_COMBO.get_frame_texture(&"punch_1", 0)
-	var combo_flash_atlas := make_flash_texture(combo_texture.atlas)
-	for animation in HERO_PUNCH_COMBO.get_animation_names():
-		hero_punch_combo_flash[StringName(animation)] = make_flash_frames(HERO_PUNCH_COMBO, StringName(animation), combo_flash_atlas)
+	hero_punch_combo_flash = make_flash_animations(HERO_PUNCH_COMBO)
 	hero_throw_flash = make_flash_frames(HERO_THROW, &"throw")
-	var jump_texture: AtlasTexture = HERO_JUMP.get_frame_texture(&"jump", 0)
-	var jump_flash_atlas := make_flash_texture(jump_texture.atlas)
-	for animation in HERO_JUMP.get_animation_names():
-		hero_jump_flash[StringName(animation)] = make_flash_frames(HERO_JUMP, StringName(animation), jump_flash_atlas)
-	var counter_texture: AtlasTexture = HERO_COUNTER.get_frame_texture(&"counter_windup", 0)
-	var counter_flash_atlas := make_flash_texture(counter_texture.atlas)
-	for animation in HERO_COUNTER.get_animation_names():
-		hero_counter_flash[StringName(animation)] = make_flash_frames(HERO_COUNTER, StringName(animation), counter_flash_atlas)
+	hero_jump_flash = make_flash_animations(HERO_JUMP)
+	hero_counter_flash = make_flash_animations(HERO_COUNTER)
+	hero_roll_flash = make_flash_animations(HERO_ROLL)
 	enemy_flash = make_flash_texture(ENEMY_IDLE)
 	var frame := Panel.new()
 	frame.position = ARENA_FRAME.position
@@ -123,6 +121,28 @@ func make_flash_frames(clip: SpriteFrames, animation: StringName, flash_atlas: T
 		flash.atlas = flash_atlas
 		textures.append(flash)
 	return textures
+
+# Each of these SpriteFrames resources packs its clips onto a single atlas.
+func make_flash_animations(clip: SpriteFrames) -> Dictionary[StringName, Array]:
+	var names := clip.get_animation_names()
+	var first: AtlasTexture = clip.get_frame_texture(names[0], 0)
+	var flash_atlas := make_flash_texture(first.atlas)
+	var animations: Dictionary[StringName, Array] = {}
+	for animation in names:
+		animations[StringName(animation)] = make_flash_frames(clip, animation, flash_atlas)
+	return animations
+
+func _physics_process(_delta: float) -> void:
+	var player = lab.player
+	if not player.invulnerable():
+		roll_trail.clear()
+		return
+	# Record actual post-collision positions. Hit-stop and pause hold the same samples.
+	if not roll_trail.is_empty() and roll_trail.back().age == player.age:
+		return
+	roll_trail.append({"age": player.age, "at": player.position, "frame": current_roll_frame(player, &"roll_active")})
+	if roll_trail.size() > ROLL_TRAIL_OPACITIES.size() + 1:
+		roll_trail.pop_front()
 
 func _process(delta: float) -> void:
 	if lab == null or lab.player == null:
@@ -175,16 +195,35 @@ func current_attack_frame(player) -> int:
 	var recovery_frame := int(swing.get("recovery_frame", ATTACK_RECOVERY_FRAME))
 	match player.attack_phase():
 		"windup":
-			return attack_segment_frame(age, swing.windup, 0, contact_frame)
+			return segment_frame(age, swing.windup, 0, contact_frame)
 		"active":
-			return attack_segment_frame(age - swing.windup, swing.active, contact_frame, recovery_frame)
+			return segment_frame(age - swing.windup, swing.active, contact_frame, recovery_frame)
 		"recovery":
 			var recovery_age: float = age - swing.windup - swing.active
-			return attack_segment_frame(recovery_age, swing.recovery, recovery_frame, clip.get_frame_count(clip_anim))
+			return segment_frame(recovery_age, swing.recovery, recovery_frame, clip.get_frame_count(clip_anim))
 	return -1
 
-func attack_segment_frame(age: float, duration: float, first: int, end: int) -> int:
+func segment_frame(age: float, duration: float, first: int, end: int) -> int:
+	if duration <= 0.0:
+		return end - 1
 	return clampi(first + floori(age / duration * (end - first)), first, end - 1)
+
+func current_roll_animation(player) -> StringName:
+	if player.invulnerable():
+		return &"roll_active"
+	return &"roll_entry" if player.age < player.movement.iframe_start else &"roll_recovery"
+
+func current_roll_frame(player, animation: StringName) -> int:
+	var duration: float = player.movement.roll_time
+	var start := clampf(player.movement.iframe_start, 0.0, duration)
+	var end := clampf(player.movement.iframe_end, start, duration)
+	var count := HERO_ROLL.get_frame_count(animation)
+	match animation:
+		&"roll_entry":
+			return segment_frame(player.age, start, 0, count)
+		&"roll_active":
+			return segment_frame(player.age - start, end - start, 0, count)
+	return segment_frame(player.age - end, duration - end, 0, count)
 
 func current_counter_frame(player, animation: StringName) -> int:
 	var elapsed: float = player.age
@@ -198,7 +237,7 @@ func current_counter_frame(player, animation: StringName) -> int:
 		&"counter_recovery":
 			if player.state != &"counter_success":
 				elapsed -= float(player.counter.windup) + float(player.counter.active)
-	return attack_segment_frame(elapsed, duration, 0, HERO_COUNTER.get_frame_count(animation))
+	return segment_frame(elapsed, duration, 0, HERO_COUNTER.get_frame_count(animation))
 
 func current_jump_animation(player) -> StringName:
 	if player.state != &"ready":
@@ -288,7 +327,7 @@ func draw_arena() -> void:
 		draw_enemy_range(enemy)
 		draw_player_range(player)
 		draw_blast()
-		draw_actor(enemy.position, -enemy.facing, ENEMY_IDLE, enemy_flash, RED, lab.feedback.flash_amount(enemy), false, enemy.state == &"dead", offset)
+		draw_actor(enemy.position, -enemy.facing, ENEMY_IDLE, enemy_flash, RED, lab.feedback.flash_amount(enemy), enemy.state == &"dead", offset)
 		if enemy.state == &"windup":
 			var shoulder: Vector2 = enemy.position + Vector2(enemy.facing * 12, -33)
 			var fist := shoulder + Vector2(enemy.facing * 11, -23)
@@ -300,7 +339,15 @@ func draw_arena() -> void:
 	var attack_frame := current_attack_frame(player)
 	var jump_animation := current_jump_animation(player)
 	var counter_animation: StringName = &"counter_recovery" if player.state == &"counter_success" else player.counter_phase()
-	if not counter_animation.is_empty():
+	if player.state == &"roll":
+		var animation := current_roll_animation(player)
+		var index := current_roll_frame(player, animation)
+		hero_sprite = HERO_ROLL.get_frame_texture(animation, index)
+		hero_flash = hero_roll_flash[animation][index]
+		hero_bounds = HERO_ROLL_BOUNDS
+		if animation == &"roll_active":
+			draw_roll_trail(player, hero_flash, offset)
+	elif not counter_animation.is_empty():
 		var index := current_counter_frame(player, counter_animation)
 		hero_sprite = HERO_COUNTER.get_frame_texture(counter_animation, index)
 		hero_flash = hero_counter_flash[counter_animation][index]
@@ -328,12 +375,10 @@ func draw_arena() -> void:
 		hero_sprite = HERO_RUN.get_frame_texture(&"run", run_frame)
 		hero_flash = hero_run_flash[run_frame]
 		hero_bounds = HERO_RUN_BOUNDS
-	draw_actor(player.position, player.facing, hero_sprite, hero_flash, TEAL, lab.feedback.flash_amount(player), player.state == &"roll", player.hp <= 0, offset, hero_bounds)
+	draw_actor(player.position, player.facing, hero_sprite, hero_flash, TEAL, lab.feedback.flash_amount(player), player.hp <= 0, offset, hero_bounds)
 	if lab.ball != null:
 		draw_ball(lab.ball)
 	draw_kunais()
-	if player.state == &"roll" and player.invulnerable():
-		world.draw_arc(player.position - Vector2(0, 19), 23, 0, TAU, 22, BLUE, 2.0, true)
 	if lab.options.boxes:
 		world.draw_rect(lab.hurt_rect(player.position, PLAYER_BODY), Color(TEAL, 0.37), false)
 		if lab.mode > 0 and enemy.hp > 0:
@@ -413,16 +458,25 @@ func draw_range(zone: Rect2, color: Color, active: bool) -> void:
 	if lab.options.boxes:
 		world.draw_rect(zone, Color(color, 0.95 if active else 0.56), false, 1.5)
 
-func draw_actor(at: Vector2, horizontal_scale: float, sprite: Texture2D, flash_texture: Texture2D, color: Color, flash: float, rolling: bool, dead: bool, offset: Vector2, bounds := IDLE_BOUNDS) -> void:
+func draw_roll_trail(player, silhouette: Texture2D, offset: Vector2) -> void:
+	var facing := Vector2(player.facing, 1.0)
+	for i in range(roll_trail.size() - 1):
+		var sample := roll_trail[i]
+		var at: Vector2 = sample.at
+		var opacity: float = ROLL_TRAIL_OPACITIES[roll_trail.size() - 2 - i]
+		world.draw_set_transform((at + offset).round(), 0.0, facing)
+		world.draw_texture_rect(hero_roll_flash[&"roll_active"][sample.frame], HERO_ROLL_BOUNDS, false, Color(BLUE, opacity))
+	# The leading pose gets a blue rim from the very first invulnerable tick.
+	world.draw_set_transform((Vector2(player.position) + offset - Vector2(player.facing, 1.0)).round(), 0.0, facing)
+	world.draw_texture_rect(silhouette, HERO_ROLL_BOUNDS, false, Color(BLUE, 0.85))
+	world.draw_set_transform(offset)
+
+func draw_actor(at: Vector2, horizontal_scale: float, sprite: Texture2D, flash_texture: Texture2D, color: Color, flash: float, dead: bool, offset: Vector2, bounds := IDLE_BOUNDS) -> void:
 	color = color.lerp(Color.WHITE, flash)
 	if dead:
 		world.draw_rect(Rect2(at - Vector2(21, 14), Vector2(42, 12)), Color(color, 0.38))
 		return
 	world.draw_line(at + Vector2(-22, 0), at + Vector2(22, 0), Color("#09111c"), 5.0)
-	if rolling:
-		world.draw_circle(at - Vector2(0, 16), 16, color)
-		world.draw_arc(at - Vector2(0, 16), 10, -0.35, 4.5, 16, Color("#1d4350"), 3.0, true)
-		return
 	world.draw_set_transform((at + offset).round(), 0.0, Vector2(horizontal_scale, 1.0))
 	world.draw_texture_rect(sprite, bounds, false)
 	if flash > 0.0:
