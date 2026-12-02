@@ -1,5 +1,7 @@
 extends Node2D
 
+const Katana := preload("res://scripts/katana.gd")
+const Player := preload("res://scripts/player.gd")
 const ThrowBall = preload("res://scripts/throw_ball.gd")
 const Tuning = preload("res://scripts/tuning.gd")
 const HERO_IDLE := preload("res://assets/characters/red_ninja/red_ninja_video_idle.tres")
@@ -13,7 +15,7 @@ const HERO_ROLL := preload("res://assets/characters/red_ninja/red_ninja_video_ro
 const ENEMY_IDLE := preload("res://assets/characters/enemy_idle.png")
 const IDLE_ORIGIN := Vector2(23, 56)
 const IDLE_BOUNDS := Rect2(-IDLE_ORIGIN, Vector2(64, 64))
-const HERO_SPRITE_SCALE := 48.0 / 93.0
+const HERO_SPRITE_SCALE := Tuning.HERO_SPRITE_SCALE
 const HERO_IDLE_BOUNDS := Rect2(Vector2(-88, -96) * HERO_SPRITE_SCALE, Vector2(118, 98) * HERO_SPRITE_SCALE)
 const HERO_RUN_BOUNDS := Rect2(Vector2(-85, -95) * HERO_SPRITE_SCALE, Vector2(121, 96) * HERO_SPRITE_SCALE)
 const HERO_ATTACK_BOUNDS := Rect2(Vector2(-109, -94) * HERO_SPRITE_SCALE, Vector2(160, 95) * HERO_SPRITE_SCALE)
@@ -26,8 +28,6 @@ const HERO_ROLL_BOUNDS := Rect2(Vector2(-90, -96) * HERO_SPRITE_SCALE, Vector2(1
 const ROLL_TRAIL_OPACITIES := [0.52, 0.42, 0.33, 0.25, 0.17]
 const MOVING_LANDING_SPEED := 60.0
 const MOVING_LANDING_TIME := 0.05
-const ATTACK_CONTACT_FRAME := 6
-const ATTACK_RECOVERY_FRAME := 11
 const HERO_RUN_LOOP_DISTANCE := 106.69
 const ARENA_ZOOM := 1.0
 const ARENA_FRAME := Rect2(28, 151, 868, 445)
@@ -50,7 +50,7 @@ const COUNTER_NAMES := {
 const OBJECTIVES := [
 	"对比 A/B 方案的起步、松键滑行、反向制动、空中惯性和翻滚余速。",
 	"观察抬手与提示音。试着走出范围、翻滚穿过或等待后摇再出手。",
-	"同场地、同敌人。分别用两把武器，比较出手时机、命中距离和受击。",
+	"同场地、同敌人。分别用不同武器，比较出手时机、命中距离和受击。",
 ]
 
 var lab
@@ -62,6 +62,7 @@ var hero_punch_combo_flash: Dictionary[StringName, Array]
 var hero_throw_flash: Array[Texture2D]
 var hero_jump_flash: Dictionary[StringName, Array]
 var hero_counter_flash: Dictionary[StringName, Array]
+var hero_slash_flash: Dictionary[StringName, Array]
 var hero_roll_flash: Dictionary[StringName, Array]
 var roll_trail: Array[Dictionary] = []
 var enemy_flash: Texture2D
@@ -83,6 +84,7 @@ func _ready() -> void:
 	hero_jump_flash = make_flash_animations(HERO_JUMP)
 	hero_counter_flash = make_flash_animations(HERO_COUNTER)
 	hero_roll_flash = make_flash_animations(HERO_ROLL)
+	hero_slash_flash = make_flash_animations(Katana.CLIP)
 	enemy_flash = make_flash_texture(ENEMY_IDLE)
 	var frame := Panel.new()
 	frame.position = ARENA_FRAME.position
@@ -186,27 +188,18 @@ func update_hero_animation(delta: float) -> void:
 	idle_frame = mini(floori(idle_time / frame_seconds), count - 1)
 
 func current_attack_frame(player) -> int:
-	var age: float = player.age
-	var swing: Dictionary = player.swing
-	var anim: StringName = swing.get("anim", &"attack")
-	var clip: SpriteFrames = HERO_THROW if anim == &"throw" else (HERO_PUNCH_COMBO if HERO_PUNCH_COMBO.has_animation(anim) else HERO_ATTACK)
-	var clip_anim := anim if clip != HERO_ATTACK else &"attack"
-	var contact_frame := int(swing.get("contact_frame", ATTACK_CONTACT_FRAME))
-	var recovery_frame := int(swing.get("recovery_frame", ATTACK_RECOVERY_FRAME))
-	match player.attack_phase():
-		"windup":
-			return segment_frame(age, swing.windup, 0, contact_frame)
-		"active":
-			return segment_frame(age - swing.windup, swing.active, contact_frame, recovery_frame)
-		"recovery":
-			var recovery_age: float = age - swing.windup - swing.active
-			return segment_frame(recovery_age, swing.recovery, recovery_frame, clip.get_frame_count(clip_anim))
-	return -1
-
-func segment_frame(age: float, duration: float, first: int, end: int) -> int:
-	if duration <= 0.0:
-		return end - 1
-	return clampi(first + floori(age / duration * (end - first)), first, end - 1)
+	if player.state != &"attack":
+		return -1
+	var anim: StringName = player.swing.get("anim", &"attack")
+	var clip := HERO_ATTACK
+	if Katana.CLIP.has_animation(anim):
+		clip = Katana.CLIP
+	elif HERO_PUNCH_COMBO.has_animation(anim):
+		clip = HERO_PUNCH_COMBO
+	elif anim == &"throw":
+		clip = HERO_THROW
+	var clip_anim := &"attack" if clip == HERO_ATTACK else anim
+	return player.attack_frame(clip.get_frame_count(clip_anim), player.age)
 
 func current_roll_animation(player) -> StringName:
 	if player.invulnerable():
@@ -220,10 +213,10 @@ func current_roll_frame(player, animation: StringName) -> int:
 	var count := HERO_ROLL.get_frame_count(animation)
 	match animation:
 		&"roll_entry":
-			return segment_frame(player.age, start, 0, count)
+			return Player.segment_frame(player.age, start, 0, count)
 		&"roll_active":
-			return segment_frame(player.age - start, end - start, 0, count)
-	return segment_frame(player.age - end, duration - end, 0, count)
+			return Player.segment_frame(player.age - start, end - start, 0, count)
+	return Player.segment_frame(player.age - end, duration - end, 0, count)
 
 func current_counter_frame(player, animation: StringName) -> int:
 	var elapsed: float = player.age
@@ -237,7 +230,7 @@ func current_counter_frame(player, animation: StringName) -> int:
 		&"counter_recovery":
 			if player.state != &"counter_success":
 				elapsed -= float(player.counter.windup) + float(player.counter.active)
-	return segment_frame(elapsed, duration, 0, HERO_COUNTER.get_frame_count(animation))
+	return Player.segment_frame(elapsed, duration, 0, HERO_COUNTER.get_frame_count(animation))
 
 func current_jump_animation(player) -> StringName:
 	if player.state != &"ready":
@@ -336,6 +329,7 @@ func draw_arena() -> void:
 	var hero_sprite := HERO_IDLE.get_frame_texture(&"idle", idle_frame)
 	var hero_flash := hero_idle_flash[idle_frame]
 	var hero_bounds := HERO_IDLE_BOUNDS
+	var sword_pose: Dictionary = {}
 	var attack_frame := current_attack_frame(player)
 	var jump_animation := current_jump_animation(player)
 	var counter_animation: StringName = &"counter_recovery" if player.state == &"counter_success" else player.counter_phase()
@@ -354,7 +348,12 @@ func draw_arena() -> void:
 		hero_bounds = HERO_COUNTER_BOUNDS
 	elif attack_frame >= 0:
 		var attack_anim: StringName = player.swing.get("anim", &"attack")
-		if attack_anim == &"throw":
+		if Katana.CLIP.has_animation(attack_anim):
+			hero_sprite = Katana.CLIP.get_frame_texture(attack_anim, attack_frame)
+			hero_flash = hero_slash_flash[attack_anim][attack_frame]
+			hero_bounds = Katana.bounds()
+			sword_pose = Katana.socket(attack_anim, attack_frame)
+		elif attack_anim == &"throw":
 			hero_sprite = HERO_THROW.get_frame_texture(&"throw", attack_frame)
 			hero_flash = hero_throw_flash[attack_frame]
 			hero_bounds = HERO_THROW_BOUNDS
@@ -375,7 +374,25 @@ func draw_arena() -> void:
 		hero_sprite = HERO_RUN.get_frame_texture(&"run", run_frame)
 		hero_flash = hero_run_flash[run_frame]
 		hero_bounds = HERO_RUN_BOUNDS
+	elif player.state == &"ready" and player.weapon.kind == "katana":
+		sword_pose = Katana.socket(&"slash_1", 0)
+	var sword_reach: float = player.swing.reach if attack_frame >= 0 else player.weapon.reach
+	if not sword_pose.is_empty() and sword_pose.behind:
+		draw_sword(player, sword_pose, sword_reach, offset)
 	draw_actor(player.position, player.facing, hero_sprite, hero_flash, TEAL, lab.feedback.flash_amount(player), player.hp <= 0, offset, hero_bounds)
+	if not sword_pose.is_empty() and not sword_pose.behind:
+		draw_sword(player, sword_pose, sword_reach, offset)
+		# Restore the original knuckles in front of the grip, including hit flash.
+		var hand := Katana.mount(sword_pose, sword_reach).origin
+		var patch := Rect2((hand - hero_bounds.position) / HERO_SPRITE_SCALE - Vector2(2, 2), Vector2(4, 4))
+		patch.position = patch.position.round()
+		var dest := Rect2(hero_bounds.position + patch.position * HERO_SPRITE_SCALE, patch.size * HERO_SPRITE_SCALE)
+		world.draw_set_transform((Vector2(player.position) + offset).round(), 0, Vector2(player.facing, 1))
+		world.draw_texture_rect_region(hero_sprite, dest, patch)
+		var flash: float = lab.feedback.flash_amount(player)
+		if flash > 0:
+			world.draw_texture_rect_region(hero_flash, dest, patch, Color(Color.WHITE, flash))
+		world.draw_set_transform(offset)
 	if lab.ball != null:
 		draw_ball(lab.ball)
 	draw_kunais()
@@ -385,6 +402,12 @@ func draw_arena() -> void:
 			world.draw_rect(lab.hurt_rect(enemy.position, ENEMY_BODY), Color(RED, 0.40), false)
 	lab.feedback.draw_effects(world, font)
 	world.draw_set_transform(Vector2.ZERO)
+
+func draw_sword(player, pose: Dictionary, reach: float, offset: Vector2) -> void:
+	var actor := Transform2D(0, Vector2(player.facing, 1), 0, (Vector2(player.position) + offset).round())
+	world.draw_set_transform_matrix(actor * Katana.mount(pose, reach))
+	world.draw_texture(Katana.TEXTURE, -Katana.GRIP)
+	world.draw_set_transform(offset)
 
 func draw_ball(ball: ThrowBall) -> void:
 	var color := RED if ball.targets_player else TEAL
@@ -445,7 +468,19 @@ func draw_enemy_range(enemy) -> void:
 
 func draw_player_range(player) -> void:
 	var phase: String = player.attack_phase()
+	if phase == "active" and player.swing.get("kind") == "katana":
+		for poly in lab.sword_sweeps:
+			if lab.options.slash:
+				world.draw_colored_polygon(poly, Color(0.73, 0.89, 1.0, 0.22 * float(lab.feedback_values.slash_opacity)))
+			if lab.options.boxes:
+				var outline: PackedVector2Array = poly.duplicate()
+				outline.append(poly[0])
+				world.draw_polyline(outline, TEAL, 1.0)
+		return
 	if lab.options.boxes and (phase == "active" or phase == "windup"):
+		if player.swing.get("kind") == "katana":
+			world.draw_polyline(Katana.blade(player, current_attack_frame(player), player.position), TEAL, 1.0)
+			return
 		if bool(player.swing.get("is_projectile", false)):
 			var reach := float(player.swing.reach)
 			var left: float = player.position.x if player.facing > 0.0 else player.position.x - reach
@@ -495,13 +530,14 @@ func draw_overlay() -> void:
 	var status := "%s   ·   %.1f s   ·   横向速度 %+d px/s" % [lab.PROFILES[lab.profile_id], lab.elapsed, roundi(player.velocity.x)]
 	if mode > 0:
 		var weapon_status := "苦无 · 单发"
-		if lab.arm_index() == 0:
+		var moves: Array = player.combo_moves()
+		if not moves.is_empty():
+			var weapon_name: String = lab.WEAPONS[lab.arm_index()]
+			weapon_status = "%s · %d 连段" % [weapon_name, moves.size()]
 			if player.state == &"attack":
-				weapon_status = "拳套 · " + str(player.swing.get("combo_label", "四连段"))
+				weapon_status = weapon_name + " · " + str(player.swing.combo_label)
 			elif player.combo_timer > 0.0:
-				weapon_status = "拳套 · 下段 " + str(Tuning.GAUNTLET_COMBO[player.next_combo_step].label)
-			else:
-				weapon_status = "拳套 · 四连段"
+				weapon_status = weapon_name + " · 下段 " + str(moves[player.next_combo_step].label)
 		status = "%s   ·   %.1f s" % [weapon_status, lab.elapsed]
 		if lab.ball != null:
 			status += "    ·    爆炸 %.1f s · %s" % [lab.ball.remaining, "目标：玩家" if lab.ball.targets_player else "目标：敌人"]

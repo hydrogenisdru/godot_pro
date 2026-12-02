@@ -109,8 +109,9 @@ func refresh() -> void:
 	var tabs := HBoxContainer.new()
 	fields.add_child(tabs)
 	var choosing_weapon: bool = lab.mode == 2
-	for i in 2:
-		var choice: String = lab.WEAPONS[i] if choosing_weapon else lab.PROFILES[i]
+	var choices: Array = lab.WEAPONS if choosing_weapon else lab.PROFILES
+	for i in choices.size():
+		var choice: String = choices[i]
 		var callback: Callable = lab.select_weapon.bind(i) if choosing_weapon else lab.select_profile.bind(i)
 		var button := make_button(choice, callback)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL

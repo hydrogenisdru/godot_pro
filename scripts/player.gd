@@ -106,11 +106,11 @@ func step(delta: float) -> void:
 				state = &"ready"
 				roll_cooldown = 0.13
 		&"attack":
-			if str(swing.get("kind", "")) == "gauntlet" and combo_step < Tuning.GAUNTLET_COMBO.size() - 1 and attack_phase() == "recovery" and queued(attack_buffer) and attack_enabled:
+			if combo_step + 1 < combo_moves().size() and attack_phase() == "recovery" and queued(attack_buffer) and attack_enabled:
 				start_combo_attack(combo_step + 1, axis)
 			elif age >= float(swing.windup) + float(swing.active) + float(swing.recovery):
 				state = &"ready"
-				if str(swing.get("kind", "")) == "gauntlet" and combo_step < Tuning.GAUNTLET_COMBO.size() - 1:
+				if combo_step + 1 < combo_moves().size():
 					next_combo_step = combo_step + 1
 					combo_timer = COMBO_RESET_TIME
 				else:
@@ -126,8 +126,8 @@ func step(delta: float) -> void:
 			if age >= float(counter.follow_up):
 				state = &"ready"
 			elif queued(attack_buffer):
-				var finisher := Tuning.GAUNTLET_COMBO.size() - 1
-				start_combo_attack(finisher if weapon.kind == "gauntlet" else 0, axis, true)
+				var finisher := maxi(0, combo_moves().size() - 1)
+				start_combo_attack(finisher, axis, true)
 
 	if state == &"ready":
 		if absf(axis) > 0.01:
@@ -145,7 +145,7 @@ func step(delta: float) -> void:
 			combo_timer = 0.0
 			start_action(&"counter")
 		elif queued(attack_buffer) and attack_enabled:
-			var step_to_run := next_combo_step if (str(weapon.get("kind", "")) == "gauntlet" and combo_timer > 0.0) else 0
+			var step_to_run := next_combo_step if combo_timer > 0.0 else 0
 			start_combo_attack(step_to_run, axis)
 		elif queued(jump_buffer) and (coyote > 0.0 or not air_jump_used):
 			perform_jump(coyote <= 0.0)
@@ -190,11 +190,18 @@ func step(delta: float) -> void:
 	attack_buffer = next_buffer(attack_buffer, delta)
 	counter_requested = false
 
+func combo_moves() -> Array:
+	match weapon.get("kind", ""):
+		"gauntlet": return Tuning.GAUNTLET_COMBO
+		"katana": return Tuning.KATANA_COMBO
+	return []
+
 func build_swing(step_index: int) -> Dictionary:
 	var built := weapon.duplicate()
-	if str(weapon.get("kind", "gauntlet")) == "gauntlet":
-		var clamped := clampi(step_index, 0, Tuning.GAUNTLET_COMBO.size() - 1)
-		var stage: Dictionary = Tuning.GAUNTLET_COMBO[clamped]
+	var moves := combo_moves()
+	if not moves.is_empty():
+		var clamped := clampi(step_index, 0, moves.size() - 1)
+		var stage: Dictionary = moves[clamped]
 		built.windup = float(weapon.windup) * float(stage.windup_scale)
 		built.active = float(weapon.active) * float(stage.active_scale)
 		built.recovery = float(weapon.recovery) * float(stage.recovery_scale)
@@ -304,6 +311,22 @@ func complete_counter(direction: float) -> void:
 	facing = direction
 	state = &"counter_success"
 	age = 0.0
+
+func attack_frame(count: int, elapsed: float) -> int:
+	var start: float = swing.windup
+	var end: float = start + float(swing.active)
+	var contact := int(swing.get("contact_frame", 6))
+	var recovery := int(swing.get("recovery_frame", 11))
+	if elapsed < start:
+		return segment_frame(elapsed, start, 0, contact)
+	if elapsed < end:
+		return segment_frame(elapsed - start, swing.active, contact, recovery)
+	return segment_frame(elapsed - end, swing.recovery, recovery, count)
+
+static func segment_frame(elapsed: float, duration: float, first: int, end: int) -> int:
+	if duration <= 0.0:
+		return end - 1
+	return clampi(first + floori(elapsed / duration * (end - first)), first, end - 1)
 
 func attack_phase() -> String:
 	if state != &"attack":

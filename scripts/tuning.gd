@@ -1,5 +1,6 @@
 extends RefCounted
 
+const HERO_SPRITE_SCALE := 48.0 / 93.0
 const MOVEMENT_A := {
 	"speed": 302.0, "accel": 2550.0, "brake": 3060.0, "air_control": 0.73,
 	"turn_brake": 3700.0, "air_drag": 520.0,
@@ -53,6 +54,35 @@ const KUNAI := {
 	"move_factor": 0.92, "damage": 1.0, "interrupts": false,
 	"projectile_speed": 780.0,
 }
+const KATANA := {
+	"kind": "katana",
+	"reach": 52.0, "windup": 0.16, "active": 0.10, "recovery": 0.19,
+	"move_factor": 0.40, "damage": 1.0, "interrupts": false,
+}
+const WEAPON_DEFAULTS := [GAUNTLETS, KUNAI, KATANA]
+const KATANA_COMBO := [
+	{
+		"label": "1段 斜下斩", "anim": &"slash_1", "contact_frame": 8, "recovery_frame": 11,
+		"windup_scale": 1.0, "active_scale": 1.0, "recovery_scale": 0.85,
+		"reach_scale": 1.0, "damage_bonus": 0, "interrupts": false, "lunge": 135.0,
+		"heavy": false, "vfx_style": &"katana", "vfx_y_offset": -30.0,
+		"stop_scale": 0.8, "kb_scale": 0.48, "hit_sound": "hit",
+	},
+	{
+		"label": "2段 反手上挑", "anim": &"slash_2", "contact_frame": 8, "recovery_frame": 12,
+		"windup_scale": 0.85, "active_scale": 1.0, "recovery_scale": 0.9,
+		"reach_scale": 1.0, "damage_bonus": 0, "interrupts": false, "lunge": 155.0,
+		"heavy": false, "vfx_style": &"katana", "vfx_y_offset": -31.0,
+		"stop_scale": 0.9, "kb_scale": 0.55, "hit_sound": "hit",
+	},
+	{
+		"label": "3段 水平横斩", "anim": &"slash_3", "contact_frame": 7, "recovery_frame": 12,
+		"windup_scale": 1.45, "active_scale": 1.2, "recovery_scale": 1.35,
+		"reach_scale": 1.0, "damage_bonus": 1, "interrupts": true, "lunge": 230.0,
+		"heavy": true, "vfx_style": &"katana", "vfx_y_offset": -30.0,
+		"stop_scale": 1.35, "kb_scale": 1.1, "hit_sound": "hit",
+	},
+]
 const GAUNTLET_COMBO := [
 	{
 		"label": "1段 右直拳",

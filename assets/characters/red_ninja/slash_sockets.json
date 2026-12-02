@@ -1,0 +1,78 @@
+{
+  "source": "Red_ninja_performing_sword_combo_1db3a9d2.mp4",
+  "source_fps": 24,
+  "source_frame_origin": 0,
+  "cell_px": [
+    172,
+    106
+  ],
+  "feet_px": [
+    111,
+    101
+  ],
+  "axis": "+X points from grip to tip; +Y down, angles clockwise; grip in cell pixels",
+  "inferred_angle_source_frames": [
+    0,
+    4,
+    6,
+    8,
+    10,
+    78,
+    80,
+    82,
+    85,
+    90
+  ],
+  "clips": {
+    "slash_1": [
+      {"source_frame": 0, "grip": [94.03, 55.53], "angle_deg": 18, "length_scale": 1.0, "behind": false},
+      {"source_frame": 4, "grip": [101.23, 49.36], "angle_deg": -8, "length_scale": 1.0, "behind": false},
+      {"source_frame": 6, "grip": [110.49, 28.78], "angle_deg": -55, "length_scale": 1.0, "behind": false},
+      {"source_frame": 8, "grip": [99.68, 13.35], "angle_deg": -99, "length_scale": 0.48, "behind": true},
+      {"source_frame": 10, "grip": [93.51, 10.78], "angle_deg": -122, "length_scale": 0.36, "behind": true},
+      {"source_frame": 12, "grip": [94.2, 10.56], "angle_deg": -131.67, "length_scale": 0.51, "behind": true},
+      {"source_frame": 14, "grip": [104.04, 18.47], "angle_deg": -155.91, "length_scale": 0.901, "behind": false},
+      {"source_frame": 15, "grip": [112.69, 23.53], "angle_deg": -158.2, "length_scale": 0.989, "behind": false},
+      {"source_frame": 16, "grip": [128.2, 34.87], "angle_deg": -151.23, "length_scale": 0.933, "behind": false},
+      {"source_frame": 17, "grip": [138.05, 44.82], "angle_deg": -144.32, "length_scale": 0.369, "behind": false},
+      {"source_frame": 18, "grip": [138.65, 54.56], "angle_deg": 21.8, "length_scale": 0.954, "behind": false},
+      {"source_frame": 20, "grip": [139.5, 55.8], "angle_deg": 19.46, "length_scale": 0.985, "behind": false},
+      {"source_frame": 27, "grip": [136.92, 56.31], "angle_deg": 19.69, "length_scale": 0.947, "behind": false}
+    ],
+    "slash_2": [
+      {"source_frame": 28, "grip": [130.74, 57.97], "angle_deg": 19.9, "length_scale": 0.96, "behind": false},
+      {"source_frame": 30, "grip": [110.66, 58.77], "angle_deg": 27.18, "length_scale": 0.939, "behind": false},
+      {"source_frame": 31, "grip": [97.29, 56.46], "angle_deg": 38.18, "length_scale": 0.906, "behind": false},
+      {"source_frame": 32, "grip": [84.72, 52.64], "angle_deg": 56.61, "length_scale": 0.781, "behind": false},
+      {"source_frame": 33, "grip": [71.85, 39.9], "angle_deg": 109.45, "length_scale": 0.679, "behind": false},
+      {"source_frame": 34, "grip": [72.82, 36.72], "angle_deg": 158.98, "length_scale": 0.808, "behind": false},
+      {"source_frame": 35, "grip": [74.34, 35.09], "angle_deg": -168.32, "length_scale": 0.83, "behind": false},
+      {"source_frame": 36, "grip": [83.53, 41.45], "angle_deg": -165.91, "length_scale": 0.902, "behind": false},
+      {"source_frame": 37, "grip": [106.29, 51.33], "angle_deg": -174.92, "length_scale": 0.885, "behind": false},
+      {"source_frame": 38, "grip": [143.4, 45.96], "angle_deg": 0.74, "length_scale": 0.903, "behind": false},
+      {"source_frame": 39, "grip": [149.26, 37.85], "angle_deg": -30.94, "length_scale": 0.852, "behind": false},
+      {"source_frame": 41, "grip": [149.29, 31.02], "angle_deg": -52.42, "length_scale": 0.816, "behind": false},
+      {"source_frame": 48, "grip": [149.48, 30.64], "angle_deg": -52.25, "length_scale": 0.81, "behind": false}
+    ],
+    "slash_3": [
+      {"source_frame": 49, "grip": [142.32, 33.88], "angle_deg": -44.18, "length_scale": 0.827, "behind": false},
+      {"source_frame": 51, "grip": [124.44, 37.67], "angle_deg": -25.42, "length_scale": 0.883, "behind": false},
+      {"source_frame": 52, "grip": [110.56, 34.42], "angle_deg": -9.09, "length_scale": 0.966, "behind": false},
+      {"source_frame": 54, "grip": [102.17, 26.13], "angle_deg": 11.05, "length_scale": 1.015, "behind": false},
+      {"source_frame": 56, "grip": [102.57, 24.26], "angle_deg": 18.76, "length_scale": 0.975, "behind": false},
+      {"source_frame": 59, "grip": [94.51, 18.55], "angle_deg": 25.0, "length_scale": 0.992, "behind": false},
+      {"source_frame": 60, "grip": [93.21, 18.01], "angle_deg": 23.53, "length_scale": 0.999, "behind": false},
+      {"source_frame": 61, "grip": [99.14, 27.01], "angle_deg": -173.48, "length_scale": 1.015, "behind": false},
+      {"source_frame": 62, "grip": [141.35, 33.29], "angle_deg": -177.51, "length_scale": 1.13, "behind": false},
+      {"source_frame": 63, "grip": [153.28, 35.26], "angle_deg": -2.45, "length_scale": 0.904, "behind": false},
+      {"source_frame": 64, "grip": [154.73, 33.87], "angle_deg": -1.12, "length_scale": 0.903, "behind": false},
+      {"source_frame": 67, "grip": [156.27, 33.45], "angle_deg": -0.13, "length_scale": 0.898, "behind": false},
+      {"source_frame": 76, "grip": [152.12, 38.78], "angle_deg": -5.78, "length_scale": 0.904, "behind": false},
+      {"source_frame": 78, "grip": [144.43, 46.78], "angle_deg": 9, "length_scale": 1.0, "behind": false},
+      {"source_frame": 80, "grip": [129.52, 51.41], "angle_deg": 18, "length_scale": 1.0, "behind": false},
+      {"source_frame": 82, "grip": [116.14, 59.64], "angle_deg": 28, "length_scale": 1.0, "behind": false},
+      {"source_frame": 85, "grip": [94.03, 55.53], "angle_deg": 20, "length_scale": 1.0, "behind": false},
+      {"source_frame": 90, "grip": [94.03, 55.53], "angle_deg": 18, "length_scale": 1.0, "behind": false}
+    ]
+  }
+}
