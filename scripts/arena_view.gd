@@ -12,6 +12,7 @@ const HERO_THROW := preload("res://assets/characters/red_ninja/red_ninja_video_t
 const HERO_JUMP := preload("res://assets/characters/red_ninja/red_ninja_video_jump.tres")
 const HERO_COUNTER := preload("res://assets/characters/red_ninja/red_ninja_video_counter.tres")
 const HERO_ROLL := preload("res://assets/characters/red_ninja/red_ninja_video_roll.tres")
+const HERO_AIR_ATTACK := preload("res://assets/characters/red_ninja/red_ninja_air_attack.tres")
 const ENEMY_IDLE := preload("res://assets/characters/enemy_idle.png")
 const IDLE_ORIGIN := Vector2(23, 56)
 const IDLE_BOUNDS := Rect2(-IDLE_ORIGIN, Vector2(64, 64))
@@ -24,6 +25,7 @@ const HERO_THROW_BOUNDS := Rect2(Vector2(-84, -103) * HERO_SPRITE_SCALE, Vector2
 const HERO_JUMP_BOUNDS := Rect2(Vector2(-90, -141) * HERO_SPRITE_SCALE, Vector2(132, 142) * HERO_SPRITE_SCALE)
 const HERO_COUNTER_BOUNDS := Rect2(Vector2(-84, -94) * HERO_SPRITE_SCALE, Vector2(140, 96) * HERO_SPRITE_SCALE)
 const HERO_ROLL_BOUNDS := Rect2(Vector2(-90, -96) * HERO_SPRITE_SCALE, Vector2(150, 98) * HERO_SPRITE_SCALE)
+const HERO_AIR_ATTACK_BOUNDS := Rect2(Vector2(-111, -115) * HERO_SPRITE_SCALE, Vector2(172, 120) * HERO_SPRITE_SCALE)
 # Opacity of each previous physics pose, from nearest to farthest.
 const ROLL_TRAIL_OPACITIES := [0.52, 0.42, 0.33, 0.25, 0.17]
 const MOVING_LANDING_SPEED := 60.0
@@ -64,6 +66,7 @@ var hero_jump_flash: Dictionary[StringName, Array]
 var hero_counter_flash: Dictionary[StringName, Array]
 var hero_slash_flash: Dictionary[StringName, Array]
 var hero_roll_flash: Dictionary[StringName, Array]
+var hero_air_attack_flash: Dictionary[StringName, Array]
 var roll_trail: Array[Dictionary] = []
 var enemy_flash: Texture2D
 var world := Node2D.new()
@@ -85,6 +88,7 @@ func _ready() -> void:
 	hero_counter_flash = make_flash_animations(HERO_COUNTER)
 	hero_roll_flash = make_flash_animations(HERO_ROLL)
 	hero_slash_flash = make_flash_animations(Katana.CLIP)
+	hero_air_attack_flash = make_flash_animations(HERO_AIR_ATTACK)
 	enemy_flash = make_flash_texture(ENEMY_IDLE)
 	var frame := Panel.new()
 	frame.position = ARENA_FRAME.position
@@ -192,8 +196,10 @@ func current_attack_frame(player) -> int:
 		return -1
 	var anim: StringName = player.swing.get("anim", &"attack")
 	var clip := HERO_ATTACK
-	if Katana.CLIP.has_animation(anim):
-		clip = Katana.CLIP
+	if Katana.has_animation(anim):
+		clip = Katana.clip_for(anim)
+	elif HERO_AIR_ATTACK.has_animation(anim):
+		clip = HERO_AIR_ATTACK
 	elif HERO_PUNCH_COMBO.has_animation(anim):
 		clip = HERO_PUNCH_COMBO
 	elif anim == &"throw":
@@ -240,10 +246,10 @@ func current_jump_animation(player) -> StringName:
 		if absf(player.velocity.x) > MOVING_LANDING_SPEED:
 			landing_duration = minf(landing_duration, MOVING_LANDING_TIME)
 		return &"land" if player.landing_age < landing_duration else &""
-	if player.air_jump_used and (player.velocity.y < 0.0 or player.jump_age < jump_clip_seconds(&"air_jump")):
+	if player.air_jump_used and not player.air_jump_interrupted and (player.velocity.y < 0.0 or player.jump_age < jump_clip_seconds(&"air_jump")):
 		return &"air_jump"
 	if player.velocity.y >= 0.0:
-		var fall_animation := &"air_fall" if player.air_jump_used else &"fall"
+		var fall_animation := &"air_fall" if (player.air_jump_used and not player.air_jump_interrupted) else &"fall"
 		var fall_elapsed: float = player.velocity.y / player.GRAVITY
 		if fall_animation == &"air_fall":
 			var time_after_roll: float = player.jump_age - jump_clip_seconds(&"air_jump")
@@ -330,6 +336,7 @@ func draw_arena() -> void:
 	var hero_flash := hero_idle_flash[idle_frame]
 	var hero_bounds := HERO_IDLE_BOUNDS
 	var sword_pose: Dictionary = {}
+	var sword_anim: StringName = &"slash_1"
 	var attack_frame := current_attack_frame(player)
 	var jump_animation := current_jump_animation(player)
 	var counter_animation: StringName = &"counter_recovery" if player.state == &"counter_success" else player.counter_phase()
@@ -348,11 +355,17 @@ func draw_arena() -> void:
 		hero_bounds = HERO_COUNTER_BOUNDS
 	elif attack_frame >= 0:
 		var attack_anim: StringName = player.swing.get("anim", &"attack")
-		if Katana.CLIP.has_animation(attack_anim):
-			hero_sprite = Katana.CLIP.get_frame_texture(attack_anim, attack_frame)
-			hero_flash = hero_slash_flash[attack_anim][attack_frame]
-			hero_bounds = Katana.bounds()
+		if Katana.has_animation(attack_anim):
+			var is_air_katana := Katana.is_air(attack_anim)
+			hero_sprite = Katana.clip_for(attack_anim).get_frame_texture(attack_anim, attack_frame)
+			hero_flash = hero_air_attack_flash[attack_anim][attack_frame] if is_air_katana else hero_slash_flash[attack_anim][attack_frame]
+			hero_bounds = Katana.bounds(attack_anim)
 			sword_pose = Katana.socket(attack_anim, attack_frame)
+			sword_anim = attack_anim
+		elif HERO_AIR_ATTACK.has_animation(attack_anim):
+			hero_sprite = HERO_AIR_ATTACK.get_frame_texture(attack_anim, attack_frame)
+			hero_flash = hero_air_attack_flash[attack_anim][attack_frame]
+			hero_bounds = HERO_AIR_ATTACK_BOUNDS
 		elif attack_anim == &"throw":
 			hero_sprite = HERO_THROW.get_frame_texture(&"throw", attack_frame)
 			hero_flash = hero_throw_flash[attack_frame]
@@ -378,12 +391,12 @@ func draw_arena() -> void:
 		sword_pose = Katana.socket(&"slash_1", 0)
 	var sword_reach: float = player.swing.reach if attack_frame >= 0 else player.weapon.reach
 	if not sword_pose.is_empty() and sword_pose.behind:
-		draw_sword(player, sword_pose, sword_reach, offset)
+		draw_sword(player, sword_pose, sword_reach, offset, sword_anim)
 	draw_actor(player.position, player.facing, hero_sprite, hero_flash, TEAL, lab.feedback.flash_amount(player), player.hp <= 0, offset, hero_bounds)
 	if not sword_pose.is_empty() and not sword_pose.behind:
-		draw_sword(player, sword_pose, sword_reach, offset)
+		draw_sword(player, sword_pose, sword_reach, offset, sword_anim)
 		# Restore the original knuckles in front of the grip, including hit flash.
-		var hand := Katana.mount(sword_pose, sword_reach).origin
+		var hand := Katana.mount(sword_pose, sword_reach, sword_anim).origin
 		var patch := Rect2((hand - hero_bounds.position) / HERO_SPRITE_SCALE - Vector2(2, 2), Vector2(4, 4))
 		patch.position = patch.position.round()
 		var dest := Rect2(hero_bounds.position + patch.position * HERO_SPRITE_SCALE, patch.size * HERO_SPRITE_SCALE)
@@ -403,9 +416,9 @@ func draw_arena() -> void:
 	lab.feedback.draw_effects(world, font)
 	world.draw_set_transform(Vector2.ZERO)
 
-func draw_sword(player, pose: Dictionary, reach: float, offset: Vector2) -> void:
+func draw_sword(player, pose: Dictionary, reach: float, offset: Vector2, anim: StringName = &"slash_1") -> void:
 	var actor := Transform2D(0, Vector2(player.facing, 1), 0, (Vector2(player.position) + offset).round())
-	world.draw_set_transform_matrix(actor * Katana.mount(pose, reach))
+	world.draw_set_transform_matrix(actor * Katana.mount(pose, reach, anim))
 	world.draw_texture(Katana.TEXTURE, -Katana.GRIP)
 	world.draw_set_transform(offset)
 
@@ -506,12 +519,21 @@ func draw_roll_trail(player, silhouette: Texture2D, offset: Vector2) -> void:
 	world.draw_texture_rect(silhouette, HERO_ROLL_BOUNDS, false, Color(BLUE, 0.85))
 	world.draw_set_transform(offset)
 
+func shadow_floor_y(at: Vector2) -> float:
+	if lab.mode == 0 and at.x >= lab.PLATFORM.position.x - 10.0 and at.x <= lab.PLATFORM.end.x + 10.0 and at.y <= lab.PLATFORM.position.y + 2.0:
+		return lab.PLATFORM.position.y
+	return lab.FLOOR
+
 func draw_actor(at: Vector2, horizontal_scale: float, sprite: Texture2D, flash_texture: Texture2D, color: Color, flash: float, dead: bool, offset: Vector2, bounds := IDLE_BOUNDS) -> void:
 	color = color.lerp(Color.WHITE, flash)
 	if dead:
 		world.draw_rect(Rect2(at - Vector2(21, 14), Vector2(42, 12)), Color(color, 0.38))
 		return
-	world.draw_line(at + Vector2(-22, 0), at + Vector2(22, 0), Color("#09111c"), 5.0)
+	var floor_y := shadow_floor_y(at)
+	var height_t := clampf((floor_y - at.y) / 180.0, 0.0, 1.0)
+	var shadow_half := lerpf(22.0, 9.0, height_t)
+	var shadow_at := Vector2(at.x, floor_y)
+	world.draw_line(shadow_at + Vector2(-shadow_half, 0), shadow_at + Vector2(shadow_half, 0), Color("#09111c", lerpf(1.0, 0.35, height_t)), 5.0)
 	world.draw_set_transform((at + offset).round(), 0.0, Vector2(horizontal_scale, 1.0))
 	world.draw_texture_rect(sprite, bounds, false)
 	if flash > 0.0:

@@ -1,0 +1,278 @@
+{
+  "source": "spliced from red_ninja_slash + red_ninja_video_jump (c22 neutral mid-air legs)",
+  "cell_px": [
+    172,
+    120
+  ],
+  "feet_px": [
+    111,
+    115
+  ],
+  "axis": "+X points from grip to tip; +Y down, angles clockwise; grip in cell pixels",
+  "clips": {
+    "air_slash_1": [
+      {
+        "source_frame": 0,
+        "grip": [
+          90.03,
+          72.53
+        ],
+        "angle_deg": 18,
+        "length_scale": 1.0,
+        "behind": false
+      },
+      {
+        "source_frame": 4,
+        "grip": [
+          98.23,
+          67.36
+        ],
+        "angle_deg": -8,
+        "length_scale": 1.0,
+        "behind": false
+      },
+      {
+        "source_frame": 6,
+        "grip": [
+          108.49,
+          47.78
+        ],
+        "angle_deg": -55,
+        "length_scale": 1.0,
+        "behind": false
+      },
+      {
+        "source_frame": 8,
+        "grip": [
+          98.68,
+          32.35
+        ],
+        "angle_deg": -99,
+        "length_scale": 0.48,
+        "behind": true
+      },
+      {
+        "source_frame": 10,
+        "grip": [
+          93.51,
+          29.78
+        ],
+        "angle_deg": -122,
+        "length_scale": 0.36,
+        "behind": true
+      },
+      {
+        "source_frame": 12,
+        "grip": [
+          94.2,
+          29.56
+        ],
+        "angle_deg": -131.67,
+        "length_scale": 0.51,
+        "behind": true
+      },
+      {
+        "source_frame": 14,
+        "grip": [
+          102.04,
+          36.47
+        ],
+        "angle_deg": -155.91,
+        "length_scale": 0.901,
+        "behind": false
+      },
+      {
+        "source_frame": 15,
+        "grip": [
+          110.69,
+          40.53
+        ],
+        "angle_deg": -158.2,
+        "length_scale": 0.989,
+        "behind": false
+      },
+      {
+        "source_frame": 16,
+        "grip": [
+          124.2,
+          51.87
+        ],
+        "angle_deg": -151.23,
+        "length_scale": 0.933,
+        "behind": false
+      },
+      {
+        "source_frame": 17,
+        "grip": [
+          134.05,
+          60.82
+        ],
+        "angle_deg": -144.32,
+        "length_scale": 0.369,
+        "behind": false
+      },
+      {
+        "source_frame": 18,
+        "grip": [
+          134.65,
+          70.56
+        ],
+        "angle_deg": 21.8,
+        "length_scale": 0.954,
+        "behind": false
+      },
+      {
+        "source_frame": 20,
+        "grip": [
+          135.5,
+          71.8
+        ],
+        "angle_deg": 19.46,
+        "length_scale": 0.985,
+        "behind": false
+      },
+      {
+        "source_frame": 27,
+        "grip": [
+          129.92,
+          72.31
+        ],
+        "angle_deg": 19.69,
+        "length_scale": 0.947,
+        "behind": false
+      }
+    ],
+    "air_slash_2": [
+      {
+        "source_frame": 28,
+        "grip": [
+          124.74,
+          72.97
+        ],
+        "angle_deg": 19.9,
+        "length_scale": 0.96,
+        "behind": false
+      },
+      {
+        "source_frame": 30,
+        "grip": [
+          106.66,
+          74.77
+        ],
+        "angle_deg": 27.18,
+        "length_scale": 0.939,
+        "behind": false
+      },
+      {
+        "source_frame": 31,
+        "grip": [
+          96.29,
+          73.46
+        ],
+        "angle_deg": 38.18,
+        "length_scale": 0.906,
+        "behind": false
+      },
+      {
+        "source_frame": 32,
+        "grip": [
+          83.72,
+          69.64
+        ],
+        "angle_deg": 56.61,
+        "length_scale": 0.781,
+        "behind": false
+      },
+      {
+        "source_frame": 33,
+        "grip": [
+          71.85,
+          57.9
+        ],
+        "angle_deg": 109.45,
+        "length_scale": 0.679,
+        "behind": false
+      },
+      {
+        "source_frame": 34,
+        "grip": [
+          72.82,
+          54.72
+        ],
+        "angle_deg": 158.98,
+        "length_scale": 0.808,
+        "behind": false
+      },
+      {
+        "source_frame": 35,
+        "grip": [
+          73.34,
+          52.09
+        ],
+        "angle_deg": -168.32,
+        "length_scale": 0.83,
+        "behind": false
+      },
+      {
+        "source_frame": 36,
+        "grip": [
+          82.53,
+          58.45
+        ],
+        "angle_deg": -165.91,
+        "length_scale": 0.902,
+        "behind": false
+      },
+      {
+        "source_frame": 37,
+        "grip": [
+          104.29,
+          67.33
+        ],
+        "angle_deg": -174.92,
+        "length_scale": 0.885,
+        "behind": false
+      },
+      {
+        "source_frame": 38,
+        "grip": [
+          139.4,
+          60.96
+        ],
+        "angle_deg": 0.74,
+        "length_scale": 0.903,
+        "behind": false
+      },
+      {
+        "source_frame": 39,
+        "grip": [
+          145.26,
+          52.85
+        ],
+        "angle_deg": -30.94,
+        "length_scale": 0.852,
+        "behind": false
+      },
+      {
+        "source_frame": 41,
+        "grip": [
+          145.29,
+          47.02
+        ],
+        "angle_deg": -52.42,
+        "length_scale": 0.816,
+        "behind": false
+      },
+      {
+        "source_frame": 48,
+        "grip": [
+          145.48,
+          47.64
+        ],
+        "angle_deg": -52.25,
+        "length_scale": 0.81,
+        "behind": false
+      }
+    ]
+  }
+}

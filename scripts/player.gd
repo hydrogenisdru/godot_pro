@@ -7,6 +7,11 @@ const JUMP_RELEASE_SPEED_FACTOR := 0.55
 const MAX_HP := 5
 const HURT_TIME := 0.24
 const COMBO_RESET_TIME := 0.45
+const AIR_ATTACK_GRAVITY_SCALE := 0.28
+const AIR_ATTACK_MAX_FALL := 145.0
+const AIR_ATTACK_STALL_VY := 0.0
+const AIR_ATTACK_LUNGE_SCALE := 0.35
+const AIR_COMBO_LIMIT := 2
 
 var movement: Dictionary
 var weapon: Dictionary
@@ -22,6 +27,8 @@ var roll_buffer := -1.0
 var attack_buffer := -1.0
 var coyote := 0.0
 var air_jump_used := false
+var air_jump_interrupted := false
+var air_attack_stalls := 0
 var jump_can_be_cut := false
 var jump_age := INF
 var landing_age := INF
@@ -55,6 +62,8 @@ func reset(at: Vector2) -> void:
 	age = 0.0
 	coyote = 0.0
 	air_jump_used = false
+	air_jump_interrupted = false
+	air_attack_stalls = 0
 	jump_can_be_cut = false
 	jump_age = INF
 	landing_age = INF
@@ -93,7 +102,15 @@ func step(delta: float) -> void:
 	if was_on_floor:
 		velocity.y = 0.0
 		air_jump_used = false
-	velocity.y += GRAVITY * delta
+		air_jump_interrupted = false
+		air_attack_stalls = 0
+	var gravity_scale := 1.0
+	var air_attacking := state == &"attack" and bool(swing.get("air", false))
+	if air_attacking and velocity.y >= 0.0:
+		gravity_scale = AIR_ATTACK_GRAVITY_SCALE if air_attack_stalls <= 2 else 0.55
+	velocity.y += GRAVITY * gravity_scale * delta
+	if air_attacking and velocity.y > 0.0 and air_attack_stalls <= 2:
+		velocity.y = minf(velocity.y, AIR_ATTACK_MAX_FALL)
 	var axis := Input.get_axis("move_left", "move_right")
 	if state == &"ready":
 		combo_timer = maxf(0.0, combo_timer - delta)
@@ -106,11 +123,12 @@ func step(delta: float) -> void:
 				state = &"ready"
 				roll_cooldown = 0.13
 		&"attack":
-			if combo_step + 1 < combo_moves().size() and attack_phase() == "recovery" and queued(attack_buffer) and attack_enabled:
+			var combo_limit := mini(AIR_COMBO_LIMIT, combo_moves().size()) if not is_on_floor() else combo_moves().size()
+			if combo_step + 1 < combo_limit and attack_phase() == "recovery" and queued(attack_buffer) and attack_enabled:
 				start_combo_attack(combo_step + 1, axis)
 			elif age >= float(swing.windup) + float(swing.active) + float(swing.recovery):
 				state = &"ready"
-				if combo_step + 1 < combo_moves().size():
+				if combo_step + 1 < combo_limit:
 					next_combo_step = combo_step + 1
 					combo_timer = COMBO_RESET_TIME
 				else:
@@ -196,11 +214,13 @@ func combo_moves() -> Array:
 		"katana": return Tuning.KATANA_COMBO
 	return []
 
-func build_swing(step_index: int) -> Dictionary:
+func build_swing(step_index: int, airborne := false) -> Dictionary:
 	var built := weapon.duplicate()
+	built.air = airborne
 	var moves := combo_moves()
 	if not moves.is_empty():
-		var clamped := clampi(step_index, 0, moves.size() - 1)
+		var max_step := mini(AIR_COMBO_LIMIT, moves.size()) - 1 if airborne else moves.size() - 1
+		var clamped := clampi(step_index, 0, max_step)
 		var stage: Dictionary = moves[clamped]
 		built.windup = float(weapon.windup) * float(stage.windup_scale)
 		built.active = float(weapon.active) * float(stage.active_scale)
@@ -209,11 +229,11 @@ func build_swing(step_index: int) -> Dictionary:
 		built.damage = maxf(1.0, roundf(float(weapon.damage) + float(stage.damage_bonus)))
 		built.interrupts = bool(weapon.interrupts) or bool(stage.interrupts)
 		built.combo_step = clamped
-		built.combo_label = str(stage.label)
-		built.anim = stage.anim
+		built.combo_label = ("空中 " if airborne else "") + str(stage.label)
+		built.anim = StringName("air_" + String(stage.anim)) if airborne else stage.anim
 		built.contact_frame = int(stage.contact_frame)
 		built.recovery_frame = int(stage.recovery_frame)
-		built.lunge = float(stage.lunge)
+		built.lunge = float(stage.lunge) * (AIR_ATTACK_LUNGE_SCALE if airborne else 1.0)
 		built.heavy = bool(stage.heavy)
 		built.vfx_style = stage.vfx_style
 		built.vfx_y_offset = float(stage.vfx_y_offset)
@@ -223,8 +243,8 @@ func build_swing(step_index: int) -> Dictionary:
 		built.is_projectile = false
 	else:
 		built.combo_step = 0
-		built.combo_label = "单发"
-		built.anim = &"throw"
+		built.combo_label = "空中单发" if airborne else "单发"
+		built.anim = &"air_throw" if airborne else &"throw"
 		built.contact_frame = 5
 		built.recovery_frame = 8
 		built.lunge = 0.0
@@ -241,10 +261,16 @@ func build_swing(step_index: int) -> Dictionary:
 func start_combo_attack(step_index: int, axis: float, counter_attack := false) -> void:
 	if absf(axis) > 0.01:
 		facing = signf(axis)
-	combo_step = step_index
+	var airborne := not is_on_floor()
+	combo_step = mini(step_index, AIR_COMBO_LIMIT - 1) if airborne else step_index
 	next_combo_step = 0
 	combo_timer = 0.0
-	swing = build_swing(step_index)
+	swing = build_swing(combo_step, airborne)
+	if airborne:
+		air_jump_interrupted = true
+		air_attack_stalls += 1
+		if air_attack_stalls <= 2 and velocity.y > AIR_ATTACK_STALL_VY:
+			velocity.y = AIR_ATTACK_STALL_VY
 	if counter_attack and swing.is_projectile:
 		swing.damage += 1.0
 		swing.projectile_speed *= 1.25
@@ -258,6 +284,11 @@ func perform_jump(in_air: bool) -> void:
 	velocity.y = -sqrt(2.0 * GRAVITY * height)
 	jump_can_be_cut = true
 	air_jump_used = in_air
+	air_jump_interrupted = false
+	if in_air:
+		air_attack_stalls = 0
+	next_combo_step = 0
+	combo_timer = 0.0
 	jump_age = 0.0
 	landing_age = INF
 	coyote = 0.0
